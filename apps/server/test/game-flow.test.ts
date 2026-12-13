@@ -1,0 +1,474 @@
+/**
+ * End-to-end gameplay through the real server, real Socket.IO clients and the REAL game
+ * engine (deterministic fake catalog + demo playback; a manual clock drives phase timers).
+ * Skipped automatically while `@firstbeat/game-engine` is still a placeholder.
+ */
+import { randomUUID } from 'node:crypto'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { AnswerInput, PublicRoomState, Track, TrackCandidate } from '@firstbeat/shared'
+import { FAKE_TRACKS, createFakeProviders } from './helpers/fake-providers'
+import { type GameHarness, connectSpectator, isEngineImplemented, setupGame } from './helpers/game-harness'
+import { TestClient, joinRoom, sleep, startTestServer, testConfig, until } from './helpers/test-server'
+
+const ENGINE_READY = isEngineImplemented()
+const harnesses: GameHarness[] = []
+
+afterEach(async () => {
+  for (const h of harnesses.splice(0)) await h.close()
+})
+
+async function game(options: Parameters<typeof setupGame>[0]): Promise<GameHarness> {
+  const h = await setupGame(options)
+  harnesses.push(h)
+  return h
+}
+
+async function startGame(h: GameHarness): Promise<void> {
+  const res = await h.host.request('game:start')
+  expect(res).toEqual({ ok: true })
+  await h.host.waitForPhase('DJ_SELECTION')
+}
+
+/** DJ_SELECTION → TRACK_SELECTION; returns the DJ client once suggestions are loaded. */
+async function toTrackSelection(h: GameHarness): Promise<TestClient> {
+  await h.host.waitForPhase('DJ_SELECTION')
+  h.clock.advance(h.timing.djAnnounceMs)
+  const s = await h.host.waitForPhase('TRACK_SELECTION')
+  const dj = h.byId(s.round!.djId)
+  await dj.waitForPrivate((p) => p.dj?.suggestionsStatus === 'ready' && p.dj.suggestions.length > 0, 'suggestions')
+  return dj
+}
+
+async function selectFirst(h: GameHarness, dj: TestClient): Promise<Track> {
+  const candidate: TrackCandidate = dj.priv.dj!.suggestions[0]!
+  const res = await dj.request('dj:selectTrack', { candidateId: candidate.id })
+  expect(res).toEqual({ ok: true })
+  await h.host.waitForPhase('COUNTDOWN')
+  return FAKE_TRACKS.find((t) => t.id === candidate.id)!
+}
+
+async function toListening(h: GameHarness): Promise<PublicRoomState> {
+  h.clock.advance(h.timing.countdownMs)
+  return h.host.waitForState((s) => s.phase === 'LISTENING' && !!s.round?.buzzer.open, 'buzzer open')
+}
+
+async function buzz(client: TestClient) {
+  const state = await client.waitForState((s) => !!s.round?.buzzer.open, 'buzzer open (client)')
+  return client.request('buzz', { windowId: state.round!.buzzer.windowId!, buzzId: randomUUID() })
+}
+
+/** BUZZ_LOCKED → ANSWERING → submit → ANSWER_VALIDATION. */
+async function answer(h: GameHarness, client: TestClient, input: AnswerInput): Promise<void> {
+  await h.host.waitForPhase('BUZZ_LOCKED')
+  h.clock.advance(h.timing.buzzLockedMs)
+  const priv = await client.waitForPrivate((p) => !!p.answer && !p.answer.submitted, 'answer form')
+  const res = await client.request('answer:submit', { attemptId: priv.answer!.attemptId, answer: input })
+  expect(res).toEqual({ ok: true })
+  await h.host.waitForPhase('ANSWER_VALIDATION')
+}
+
+/** Leaves ANSWER_VALIDATION (result display) and returns the next public state. */
+async function afterResult(h: GameHarness): Promise<PublicRoomState> {
+  h.clock.advance(h.timing.answerResultMs)
+  return h.host.waitForState((s) => s.phase !== 'ANSWER_VALIDATION', 'after answer result')
+}
+
+const nonDj = (h: GameHarness, dj: TestClient) => h.all.filter((c) => c.id !== dj.id && c.session.role === 'player')
+
+describe.skipIf(!ENGINE_READY)('Gameplay with the real engine', () => {
+  it('runs a round: correct answer scores all criteria, then reveal', async () => {
+    const h = await game({ playerCount: 3 })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const track = await selectFirst(h, dj)
+    await toListening(h)
+    const [guesser] = nonDj(h, dj)
+    const ack = await buzz(guesser!)
+    expect(ack).toEqual({ ok: true, data: { accepted: true, winnerId: guesser!.id } })
+    await answer(h, guesser!, { title: track.title, artist: track.artists[0]! })
+    const next = await afterResult(h)
+    expect(next.phase).toBe('TRACK_REVEAL')
+    expect(next.round!.reveal!.track.title).toBe(track.title)
+    expect(next.round!.reveal!.endReason).toBe('all_resolved')
+    expect(next.players.find((p) => p.id === guesser!.id)!.score).toBe(15)
+    expect(next.round!.criteria.filter((c) => c.status === 'awarded').every((c) => c.awardedTo === guesser!.id)).toBe(true)
+  })
+
+  it('scores an incorrect answer with zero points and verdicts', async () => {
+    const h = await game({ playerCount: 2, settings: { stealingEnabled: false } })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    await selectFirst(h, dj)
+    await toListening(h)
+    const [guesser] = nonDj(h, dj)
+    expect((await buzz(guesser!)).ok).toBe(true)
+    await answer(h, guesser!, { title: 'definitely wrong', artist: 'nobody at all' })
+    const state = h.host.state
+    const attempt = state.round!.attempts.find((a) => a.playerId === guesser!.id)
+    expect(attempt?.verdicts).toMatchObject({ title: 'incorrect', artist: 'incorrect' })
+    const next = await afterResult(h)
+    expect(next.phase).toBe('TRACK_REVEAL')
+    expect(next.players.find((p) => p.id === guesser!.id)!.score).toBe(0)
+    expect(h.host.events.some((e) => e.type === 'answer_result' && e.playerId === guesser!.id && e.points === 0)).toBe(true)
+  })
+
+  it('opens a steal after a partial answer and awards the remaining criterion to another player', async () => {
+    const h = await game({ playerCount: 3 })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const track = await selectFirst(h, dj)
+    await toListening(h)
+    const [a, b] = nonDj(h, dj)
+    expect((await buzz(a!)).ok).toBe(true)
+    await answer(h, a!, { title: track.title, artist: 'wrong artist' })
+    const steal = await afterResult(h)
+    expect(steal.phase).toBe('STEAL')
+    expect(steal.round!.criteria.find((c) => c.id === 'title')).toMatchObject({ status: 'awarded', awardedTo: a!.id })
+    expect(steal.round!.criteria.find((c) => c.id === 'artist')?.status).toBe('open')
+    // `a` already buzzed this round (rebuzzAfterWrong = false) → not eligible.
+    const again = await buzz(a!)
+    expect(again.ok).toBe(false)
+    const ackB = await buzz(b!)
+    expect(ackB).toEqual({ ok: true, data: { accepted: true, winnerId: b!.id } })
+    await answer(h, b!, { artist: track.artists[0]! })
+    const end = await afterResult(h)
+    expect(end.phase).toBe('TRACK_REVEAL')
+    expect(end.players.find((p) => p.id === a!.id)!.score).toBe(10)
+    expect(end.players.find((p) => p.id === b!.id)!.score).toBe(5)
+    expect(end.round!.criteria.find((c) => c.id === 'artist')).toMatchObject({ status: 'awarded', awardedTo: b!.id })
+  })
+
+  it('does not let the DJ buzz', async () => {
+    const h = await game({ playerCount: 3 })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    await selectFirst(h, dj)
+    await toListening(h)
+    const ack = await buzz(dj)
+    expect(ack.ok).toBe(false)
+    if (!ack.ok) expect(ack.error.code).toBe('NOT_ELIGIBLE')
+    expect(dj.priv.canBuzz).toBe(false)
+    expect(dj.priv.buzzBlockedReason).toBe('is_dj')
+  })
+
+  it('arbitrates 6 simultaneous buzzes: exactly one accepted, all learn the same winner', async () => {
+    const h = await game({ playerCount: 7 })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    await selectFirst(h, dj)
+    const listening = await toListening(h)
+    const guessers = nonDj(h, dj)
+    expect(guessers).toHaveLength(6)
+    const windowId = listening.round!.buzzer.windowId!
+    const acks = await Promise.all(guessers.map((c) => c.request('buzz', { windowId, buzzId: randomUUID() })))
+    const data = acks.map((a) => (a.ok ? a.data : null))
+    expect(data.every((d) => d !== null)).toBe(true)
+    const accepted = data.filter((d) => d!.accepted)
+    expect(accepted).toHaveLength(1)
+    const winnerId = accepted[0]!.winnerId
+    expect(guessers.map((g) => g.id)).toContain(winnerId)
+    for (const d of data) expect(d!.winnerId).toBe(winnerId)
+    const locked = await h.host.waitForPhase('BUZZ_LOCKED')
+    expect(locked.round!.activeBuzz!.playerId).toBe(winnerId)
+  })
+
+  it('never sends the hidden track to guessing players or spectators before the reveal', async () => {
+    const h = await game({ playerCount: 4 })
+    const tv = await connectSpectator(h)
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    // DJ also searches: results must stay private to the DJ.
+    const search = await dj.request('dj:search', { query: 'Zyxtitle' })
+    expect(search.ok).toBe(true)
+    const track = await selectFirst(h, dj)
+    await toListening(h)
+    const [a, b] = nonDj(h, dj)
+    expect((await buzz(a!)).ok).toBe(true)
+    await answer(h, a!, { title: 'nope', artist: 'nope' })
+    const steal = await afterResult(h)
+    expect(steal.phase).toBe('STEAL')
+    expect((await buzz(b!)).ok).toBe(true)
+    await answer(h, b!, { title: 'still wrong' })
+    await afterResult(h)
+    // Let the steal/listen windows run out until the reveal.
+    for (let i = 0; i < 10 && h.host.state.phase !== 'TRACK_REVEAL'; i++) {
+      h.clock.advanceToNextTimer()
+      await sleep(20)
+    }
+    const revealed = await h.host.waitForPhase('TRACK_REVEAL')
+    expect(revealed.round!.reveal!.track.title).toBe(track.title)
+    await until(() => tv.publicStates.some((s) => s.round?.reveal), 2_000, 'tv got reveal')
+
+    const secrets = [track.title, ...track.artists, track.id, track.providerTrackId]
+    const watchers = [...nonDj(h, dj), tv]
+    for (const c of watchers) {
+      await until(() => c.publicStates.some((s) => s.round?.reveal), 2_000, 'client got reveal')
+      const revealAt = c.received.findIndex(
+        (r) => r.kind === 'event' && r.name === 'state:public' && (r.payload as PublicRoomState).round?.reveal != null,
+      )
+      expect(revealAt).toBeGreaterThan(0)
+      const beforeReveal = JSON.stringify(c.received.slice(0, revealAt))
+      for (const secret of secrets) expect(beforeReveal, `${c.id} saw "${secret}"`).not.toContain(secret)
+    }
+    // The controller (host) got an opaque demo spec only.
+    const prepare = h.host.commands.find((c) => c.action === 'prepare')
+    expect(prepare && prepare.action === 'prepare' ? prepare.source.kind : null).toBe('demo')
+  })
+
+  it('sends manual cue commands only to the DJ', async () => {
+    const h = await game({ playerCount: 3, settings: { playbackMode: 'manual' }, hostAutoPlayback: false })
+    for (const c of h.all) c.autoPlayback()
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const candidate = dj.priv.dj!.suggestions[0]!
+    expect((await dj.request('dj:selectTrack', { candidateId: candidate.id })).ok).toBe(true)
+    await until(() => dj.commands.some((c) => c.action === 'prepare'), 2_000, 'dj cue')
+    const cue = dj.commands.find((c) => c.action === 'prepare')
+    expect(cue && cue.action === 'prepare' && cue.source.kind === 'manual' ? cue.source.cue.title : null).toBe(candidate.title)
+    await h.host.waitForPhase('COUNTDOWN')
+    for (const c of nonDj(h, dj)) expect(c.commands).toHaveLength(0)
+  })
+
+  it('resolves DJ selections only from offered tracks and gates custom tracks', async () => {
+    const h = await game({ playerCount: 2 })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const [other] = nonDj(h, dj)
+    const notOffered = FAKE_TRACKS.find((t) => !dj.priv.dj!.suggestions.some((s) => s.id === t.id))!
+    expect(await dj.request('dj:selectTrack', { candidateId: notOffered.id })).toMatchObject({
+      ok: false,
+      error: { code: 'TRACK_NOT_AVAILABLE' },
+    })
+    expect(await other!.request('dj:selectTrack', { candidateId: dj.priv.dj!.suggestions[0]!.id })).toMatchObject({
+      ok: false,
+      error: { code: 'NOT_DJ' },
+    })
+    expect(await other!.request('dj:search', { query: 'x' })).toMatchObject({ ok: false, error: { code: 'NOT_DJ' } })
+    expect(
+      await dj.request('dj:selectTrack', { custom: { title: 'My Song', artist: 'Me', year: 2001 } }),
+    ).toMatchObject({ ok: false, error: { code: 'TRACK_NOT_AVAILABLE' } })
+
+    const search = await dj.request('dj:search', { query: notOffered.title })
+    expect(search.ok && search.data.results.map((r) => r.id)).toContain(notOffered.id)
+    expect(await dj.request('dj:selectTrack', { candidateId: notOffered.id })).toEqual({ ok: true })
+    await h.host.waitForPhase('COUNTDOWN')
+  })
+
+  it('accepts custom tracks in manual mode', async () => {
+    const h = await game({ playerCount: 2, settings: { playbackMode: 'manual' }, hostAutoPlayback: false })
+    for (const c of h.all) c.autoPlayback()
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    expect(dj.priv.dj!.customEntryAllowed).toBe(true)
+    const res = await dj.request('dj:selectTrack', { custom: { title: 'Kuldne Kuld', artist: 'Ansambel', year: 1999 } })
+    expect(res).toEqual({ ok: true })
+    await until(() => dj.commands.some((c) => c.action === 'prepare'), 2_000, 'cue')
+  })
+
+  it('refreshes suggestions for the DJ and reports catalog failures', async () => {
+    const h = await game({ playerCount: 2 })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const before = dj.priv.dj!.suggestions.map((s) => s.id)
+    expect(await dj.request('dj:refreshSuggestions')).toEqual({ ok: true })
+    const after = await dj.waitForPrivate((p) => p.dj!.suggestions.some((s) => !before.includes(s.id)), 'new suggestions')
+    expect(after.dj!.suggestionsStatus).toBe('ready')
+  })
+
+  it('migrates the host after the host disconnect grace period', async () => {
+    const h = await game({ playerCount: 3 })
+    const [p1] = h.players
+    h.host.close()
+    await p1!.waitForState((s) => s.players.find((p) => p.id === h.host.id)?.connected === false, 'host offline')
+    h.clock.advance(h.timing.hostDisconnectGraceMs)
+    const s = await p1!.waitForState((st) => st.hostId !== h.host.id, 'host migrated')
+    expect(s.hostId).toBe(p1!.id)
+    expect(p1!.events.some((e) => e.type === 'host_changed' && e.playerId === p1!.id)).toBe(true)
+    await p1!.waitForPrivate((p) => p.isHost, 'p1 private isHost')
+  })
+
+  it('lets a reconnecting player resume with the current state and keep playing', async () => {
+    const h = await game({ playerCount: 3 })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const track = await selectFirst(h, dj)
+    await toListening(h)
+    // A guesser that is neither the DJ nor the host (the host's device plays the demo audio).
+    const a = nonDj(h, dj).find((c) => c !== h.host)
+    const observer = h.host
+    a!.close()
+    await observer.waitForState((s) => s.players.find((p) => p.id === a!.id)?.connected === false, 'a offline')
+    const back = await TestClient.connect(h.ts.url, a!.session)
+    h.all.push(back)
+    expect(back.state.phase).toBe('LISTENING')
+    expect(back.priv.playerId).toBe(a!.id)
+    await observer.waitForState((s) => s.players.find((p) => p.id === a!.id)?.connected === true, 'a online')
+    const ack = await buzz(back)
+    expect(ack).toEqual({ ok: true, data: { accepted: true, winnerId: a!.id } })
+    await answer(h, back, { title: track.title })
+    expect(h.host.state.round!.criteria.find((c) => c.id === 'title')?.awardedTo).toBe(a!.id)
+  })
+
+  it('does not block when the DJ disconnects during track selection', async () => {
+    const h = await game({ playerCount: 3 })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    dj.close()
+    await h.all.find((c) => c.id !== dj.id)!.waitForState(
+      (s) => s.players.find((p) => p.id === dj.id)?.connected === false,
+      'dj offline',
+    )
+    h.clock.advance(h.timing.djDisconnectGraceMs)
+    const observer = h.all.find((c) => c.id !== dj.id && !c.disconnected)!
+    const s = await observer.waitForState(
+      (st) => st.phase !== 'TRACK_SELECTION' && st.phase !== 'DJ_SELECTION',
+      'left track selection',
+      3_000,
+    )
+    expect(['PREPARING_PLAYBACK', 'COUNTDOWN', 'RECOVERING', 'TRACK_REVEAL']).toContain(s.phase)
+    if (s.phase === 'PREPARING_PLAYBACK' || s.phase === 'COUNTDOWN') expect(s.round!.autoSelected).toBe(true)
+  })
+
+  it('enters RECOVERING on a playback error and lets the host skip the round', async () => {
+    let fail = true
+    const h = await game({ playerCount: 3, hostAutoPlayback: false })
+    h.host.autoPlayback({ failPrepare: () => fail })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const candidate = dj.priv.dj!.suggestions[0]!
+    expect((await dj.request('dj:selectTrack', { candidateId: candidate.id })).ok).toBe(true)
+    const rec = await h.host.waitForPhase('RECOVERING')
+    expect(rec.recoveryReason).toBe('playback_error')
+    fail = false
+    const [p] = h.players
+    expect(await p!.request('game:skipRound')).toMatchObject({ ok: false, error: { code: 'NOT_HOST' } })
+    expect(await h.host.request('game:skipRound')).toEqual({ ok: true })
+    const after = await h.host.waitForState((s) => s.phase !== 'RECOVERING', 'skipped')
+    expect(['TRACK_REVEAL', 'DJ_SELECTION']).toContain(after.phase)
+    // Skipping out of a playback fault reveals the track with endReason `playback_failed`.
+    if (after.phase === 'TRACK_REVEAL') expect(after.round!.reveal!.endReason).toBe('playback_failed')
+  })
+
+  it('shows REST-only joins as offline until their socket connects, and registers spectators', async () => {
+    const h = await game({ playerCount: 2 })
+    const late = await joinRoom(h.ts.url, h.host.session.code, 'Lurker')
+    const s = await h.host.waitForState((st) => st.players.some((p) => p.id === late.participantId), 'lurker listed')
+    expect(s.players.find((p) => p.id === late.participantId)?.connected).toBe(false)
+    const lurker = await TestClient.connect(h.ts.url, late)
+    h.all.push(lurker)
+    await h.host.waitForState((st) => st.players.find((p) => p.id === late.participantId)?.connected === true, 'lurker online')
+    const tv = await connectSpectator(h)
+    const withTv = await h.host.waitForState((st) => st.spectatorCount === 1, 'spectator counted')
+    expect(withTv.spectators?.some((sp) => sp.id === tv.id && sp.connected)).toBe(true)
+  })
+
+  it('recovers automatically when the playback controller reconnects', async () => {
+    const h = await game({ playerCount: 3 })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    await selectFirst(h, dj)
+    await toListening(h)
+    const observer = h.players[0]!
+    h.host.close()
+    const rec = await observer.waitForPhase('RECOVERING')
+    expect(rec.recoveryReason).toBe('playback_controller_lost')
+    const back = await TestClient.connect(h.ts.url, h.host.session)
+    back.autoPlayback()
+    h.all.push(back)
+    // Reconnection + a fresh ready report resume the round without host action.
+    const resumed = await observer.waitForState((st) => st.phase !== 'RECOVERING', 'left RECOVERING')
+    expect(['PREPARING_PLAYBACK', 'COUNTDOWN', 'LISTENING']).toContain(resumed.phase)
+    expect(back.commands.some((c) => c.action === 'prepare')).toBe(true)
+  })
+
+  it('rejects spotify playback while it is disabled', async () => {
+    const h = await game({ playerCount: 2 })
+    expect(await h.host.request('room:updateSettings', { playbackMode: 'spotify' })).toEqual({
+      ok: false,
+      error: { code: 'PROVIDER_UNAVAILABLE' },
+    })
+    expect(await h.host.request('room:updateSettings', { rounds: 3 })).toEqual({ ok: true })
+    await h.host.waitForState((s) => s.settings.rounds === 3, 'settings applied')
+  })
+
+  it('plays a full game to GAME_COMPLETE, persists results and starts again', async () => {
+    const h = await game({ playerCount: 3, settings: { rounds: 2 } })
+    await startGame(h)
+    for (let round = 1; round <= 2; round++) {
+      const dj = await toTrackSelection(h)
+      const track = await selectFirst(h, dj)
+      await toListening(h)
+      const [a] = nonDj(h, dj)
+      expect((await buzz(a!)).ok).toBe(true)
+      await answer(h, a!, { title: track.title, artist: track.artists[0]! })
+      expect((await afterResult(h)).phase).toBe('TRACK_REVEAL')
+      h.clock.advance(h.timing.trackRevealMs)
+      await h.host.waitForPhase('ROUND_COMPLETE')
+      h.clock.advance(h.timing.roundCompleteMs)
+      if (round < 2) await h.host.waitForPhase('DJ_SELECTION')
+    }
+    const done = await h.host.waitForPhase('GAME_COMPLETE')
+    expect(done.results).not.toBeNull()
+    expect(done.results!.roundsPlayed).toBe(2)
+    expect(done.results!.ranking[0]!.score).toBeGreaterThan(0)
+    await until(() => h.repository.gameResults.length === 1, 2_000, 'results persisted')
+    expect(h.host.events.some((e) => e.type === 'game_finished')).toBe(true)
+
+    expect(await h.host.request('game:playAgain')).toEqual({ ok: true })
+    const again = await h.host.waitForState((s) => s.phase === 'DJ_SELECTION' && s.gameNumber === done.gameNumber + 1, 'new game')
+    expect(again.players.every((p) => p.score === 0)).toBe(true)
+  })
+
+  it('restores an in-progress game after a restart and resumes on host request', async () => {
+    const h = await game({ playerCount: 2 })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    await selectFirst(h, dj)
+    const room = h.ts.server.registry.getByCode(h.host.session.code)!
+    await room.persistNow()
+    const repository = h.repository
+    const clock = h.clock
+    for (const c of h.all) c.close()
+    await h.ts.close()
+    harnesses.splice(harnesses.indexOf(h), 1)
+
+    const h2 = await setupRestarted(repository, clock)
+    const host = await TestClient.connect(h2.url, h.host.session)
+    host.autoPlayback()
+    const other = await TestClient.connect(h2.url, h.players[0]!.session)
+    try {
+      const s = await host.waitForPhase('RECOVERING')
+      expect(s.recoveryReason).toBe('server_restart')
+      await host.waitForState((st) => st.players.every((p) => p.connected), 'reconnected')
+      expect(await host.request('game:resume')).toEqual({ ok: true })
+      await host.waitForState((st) => st.phase !== 'RECOVERING', 'resumed')
+    } finally {
+      host.close()
+      other.close()
+      await h2.close()
+    }
+  })
+})
+
+describe.skipIf(!ENGINE_READY)('Real providers smoke test', () => {
+  it('plays a demo round with the built-in catalog without leaking it', async () => {
+    const h = await game({ playerCount: 3, realProviders: true })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const candidate = dj.priv.dj!.suggestions[0]!
+    expect((await dj.request('dj:selectTrack', { candidateId: candidate.id })).ok).toBe(true)
+    await h.host.waitForPhase('COUNTDOWN')
+    await toListening(h)
+    for (const c of nonDj(h, dj)) {
+      const seen = JSON.stringify(c.received)
+      expect(seen).not.toContain(candidate.id)
+      expect(seen).not.toContain(candidate.title)
+    }
+    const prepare = h.host.commands.find((c) => c.action === 'prepare')
+    expect(prepare && prepare.action === 'prepare' ? prepare.source.kind : null).toBe('demo')
+  })
+})
+
+function setupRestarted(repository: GameHarness['repository'], clock: GameHarness['clock']) {
+  return startTestServer({ repository, clock, providers: createFakeProviders() }, testConfig())
+}

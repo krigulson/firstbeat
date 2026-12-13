@@ -1,0 +1,179 @@
+import type {
+  AuthProvider,
+  CatalogCapabilities,
+  CatalogProvider,
+  ClientPlaybackAdapter,
+  PlaybackCapabilities,
+  ServerPlaybackProvider,
+} from '@firstbeat/music-provider'
+import type { Track } from '@firstbeat/shared'
+import { hashString, matchesCategories } from '@firstbeat/shared'
+import { buildProviderInfo } from '../../src/providers/provider-info'
+import {
+  SPOTIFY_CATALOG_FILTERS,
+  disabledSpotifyGate,
+  type ProviderRegistry,
+  type SpotifyGate,
+} from '../../src/providers/provider-registry'
+
+export function makeTrack(n: number, overrides: Partial<Track> = {}): Track {
+  return {
+    id: `builtin:ptid${n}xq`,
+    provider: 'builtin',
+    providerTrackId: `ptid${n}xq`,
+    title: `Zyxtitle Number${n}`,
+    titleAliases: [],
+    artists: [`Qwartist Person${n}`],
+    artistAliases: [],
+    originalYear: 1980 + (n % 40),
+    yearSource: 'curated',
+    yearReliability: 'reliable',
+    durationMs: 200_000,
+    artworkUrl: null,
+    tags: { genres: ['pop'], regions: [], themes: [] },
+    version: 'original',
+    attribution: null,
+    ...overrides,
+  }
+}
+
+export const FAKE_TRACKS: Track[] = Array.from({ length: 30 }, (_, i) => makeTrack(i + 1))
+
+const catalogCaps: CatalogCapabilities = {
+  search: true,
+  suggestions: true,
+  playlists: false,
+  artwork: false,
+  filters: { decade: 'reliable', genre: 'reliable', region: 'reliable', theme: 'reliable' },
+  originalReleaseYear: 'reliable',
+  durations: true,
+}
+
+export interface FakeCatalog extends CatalogProvider {
+  failSuggest: boolean
+  suggestCalls: number
+}
+
+export function createFakeCatalog(tracks: Track[] = FAKE_TRACKS): FakeCatalog {
+  const catalog: FakeCatalog = {
+    source: 'builtin',
+    displayName: 'Fake catalog',
+    failSuggest: false,
+    suggestCalls: 0,
+    capabilities: () => catalogCaps,
+    availability: async () => ({ available: true }),
+    categorySupport: () => ({ supported: true, reliability: 'reliable', estimatedTrackCount: tracks.length }),
+    async suggest(req) {
+      catalog.suggestCalls++
+      if (catalog.failSuggest) throw new Error('catalog down')
+      const exclude = new Set(req.excludeTrackIds)
+      return tracks.filter((t) => !exclude.has(t.id) && matchesCategories(t, req.categoryIds)).slice(0, req.limit)
+    },
+    async search(req) {
+      const q = req.query.toLowerCase()
+      const exclude = new Set(req.excludeTrackIds)
+      return tracks
+        .filter((t) => !exclude.has(t.id))
+        .filter((t) => t.title.toLowerCase().includes(q) || t.artists.some((a) => a.toLowerCase().includes(q)))
+        .slice(0, req.limit)
+    },
+    async getTrack(id) {
+      return tracks.find((t) => t.id === id) ?? null
+    },
+  }
+  return catalog
+}
+
+const demoCaps: PlaybackCapabilities = {
+  mode: 'demo',
+  execution: 'client_device',
+  isRealAudio: false,
+  startAtPosition: true,
+  pauseResume: true,
+  seek: true,
+  requiresUserAuth: false,
+  requiresPremium: false,
+}
+
+export const fakeDemoAdapter: ClientPlaybackAdapter = {
+  capabilities: demoCaps,
+  buildSource: (track) => {
+    const seed = hashString(`demo:${track.id}`)
+    return { kind: 'demo', spec: { seed, bpm: 90 + (seed % 60), rootSemitone: (seed % 24) - 12, scale: 'minor', timbre: 'pluck' } }
+  },
+}
+
+export const fakeManualAdapter: ClientPlaybackAdapter = {
+  capabilities: { ...demoCaps, mode: 'manual', execution: 'human_operator', isRealAudio: true },
+  buildSource: (track, clip) => ({
+    kind: 'manual',
+    cue: { title: track.title, artists: [...track.artists], startMs: clip.startMs },
+  }),
+}
+
+export function createFakeProviders(options: { catalog?: CatalogProvider; spotify?: SpotifyGate } = {}): ProviderRegistry {
+  const catalog = options.catalog ?? createFakeCatalog()
+  const spotify = options.spotify ?? disabledSpotifyGate('Spotify gameplay is disabled (policy).')
+  return {
+    builtinCatalog: catalog,
+    demoAdapter: fakeDemoAdapter,
+    manualAdapter: fakeManualAdapter,
+    createCustomTrack: (input, newId) => {
+      const id = newId()
+      return makeTrack(0, {
+        id: `custom:${id}`,
+        provider: 'custom',
+        providerTrackId: id,
+        title: input.title,
+        artists: [input.artist],
+        originalYear: input.year,
+        yearSource: input.year == null ? 'unknown' : 'user_entered',
+        durationMs: null,
+      })
+    },
+    spotify,
+    catalogFor: () => catalog,
+    providerInfo: () => buildProviderInfo({ builtinCatalog: catalog, spotify, builtinTrackCount: null }),
+  }
+}
+
+/** An "enabled" Spotify gate with in-memory fakes, for exercising the gated routes. */
+export function createFakeEnabledSpotifyGate(): SpotifyGate & { connected: Set<string> } {
+  const connected = new Set<string>()
+  const pendingStates = new Map<string, string>()
+  const auth: AuthProvider = {
+    provider: 'spotify',
+    isConfigured: () => true,
+    startAuthorization: async (sessionKey) => {
+      const state = `state-${pendingStates.size + 1}`
+      pendingStates.set(state, sessionKey)
+      return { authorizeUrl: `https://accounts.spotify.com/authorize?state=${state}`, state }
+    },
+    completeAuthorization: async ({ state }) => {
+      const sessionKey = pendingStates.get(state)
+      if (!sessionKey) throw new Error('unknown state')
+      pendingStates.delete(state)
+      connected.add(sessionKey)
+      return { sessionKey }
+    },
+    isConnected: async (sessionKey) => connected.has(sessionKey),
+    disconnect: async (sessionKey) => {
+      connected.delete(sessionKey)
+    },
+  }
+  const sessionKeyForRoom = (roomId: string) => `room:${roomId}`
+  const playback: ServerPlaybackProvider | null = null
+  return {
+    connected,
+    gameplayEnabled: true,
+    configured: true,
+    policyNote: 'test policy note',
+    availability: { available: true },
+    catalogFilters: SPOTIFY_CATALOG_FILTERS,
+    auth,
+    sessionKeyForRoom,
+    isRoomConnected: async (roomId) => connected.has(sessionKeyForRoom(roomId)),
+    catalogForRoom: () => null,
+    playbackProviderForRoom: () => playback,
+  }
+}
