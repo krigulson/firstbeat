@@ -66,3 +66,10 @@ export const RATE_LIMITS = {
   /** Join/create attempts per IP per minute (HTTP). */
   joinPerMinute: 20,
 } as const
+
+export type TimingConfig = { -readonly [K in keyof typeof TIMING]: number }
+
+/** Merge partial overrides (e.g. shortened timers for automated tests) with the defaults. */
+export function resolveTiming(overrides?: Partial<TimingConfig>): TimingConfig {
+  return { ...TIMING, ...overrides }
+}

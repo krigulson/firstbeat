@@ -27,6 +27,7 @@ import type {
   Rng,
   SpectatorState,
   Track,
+  TimingConfig,
   CategoryId,
 } from '@firstbeat/shared'
 
@@ -124,6 +125,8 @@ export interface RoomEngineOptions {
   /** Injected unique id generator (window ids, attempt ids, command ids…). */
   newId: () => string
   now: number
+  /** Optional timing overrides (tests / FIRSTBEAT_FAST_TIMERS). Defaults: TIMING in shared. */
+  timing?: Partial<TimingConfig>
 }
 
 /** Serializable snapshot for persistence and crash recovery. Opaque to the server. */
@@ -166,5 +169,5 @@ export interface RoomEngine {
 export type CreateRoomEngine = (options: RoomEngineOptions) => RoomEngine
 export type RestoreRoomEngine = (
   snapshot: EngineSnapshot,
-  deps: { rng: Rng; newId: () => string; now: number },
+  deps: { rng: Rng; newId: () => string; now: number; timing?: Partial<TimingConfig> },
 ) => RoomEngine
