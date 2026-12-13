@@ -1,0 +1,189 @@
+/**
+ * Spotify CatalogProvider (gated). Uses only GET /v1/search and GET /v1/tracks/{id}.
+ *
+ * - Search `limit` is capped at 10 (Spotify reduced the maximum from 50 to 10 in February 2026).
+ * - Only the decade filter is supported, via the `year:` search filter on the ALBUM release date,
+ *   so it is `approximate`. Genre, region and theme filters are unsupported (no reliable data).
+ * - Results carry artwork and a link back to open.spotify.com (Developer Policy attribution).
+ * - The adapter persists nothing (Developer Terms §IV.3.1); callers must not persist results either.
+ */
+import { getCategory, matchesCategories, validateCategoryCombination } from '@firstbeat/shared'
+import type { CategoryId, Rng, Track } from '@firstbeat/shared'
+import type {
+  CatalogCapabilities,
+  CatalogProvider,
+  CategorySupport,
+  ProviderAvailability,
+  SearchRequest,
+  SuggestRequest,
+} from '@firstbeat/music-provider'
+import { createSpotifyApiClient } from './api-client'
+import type { SpotifyAccessTokenSource } from './auth'
+import { assertSpotifyEnabled } from './config'
+import type { SpotifyConfig } from './config'
+import { SpotifyApiError } from './errors'
+import { parseSpotifyTrack, spotifyTrackIdOf } from './mapping'
+import { isRecord } from './util'
+
+export const SPOTIFY_SEARCH_LIMIT_MAX = 10
+/** Random offsets for suggestions stay small; deep result pages are mostly noise. */
+export const SPOTIFY_SUGGEST_MAX_OFFSET = 100
+const QUERY_MAX_LENGTH = 80
+
+export const SPOTIFY_CATALOG_CAPABILITIES: Readonly<CatalogCapabilities> = Object.freeze({
+  search: true,
+  suggestions: true,
+  playlists: false,
+  artwork: true,
+  filters: Object.freeze({
+    decade: 'approximate',
+    genre: 'unsupported',
+    region: 'unsupported',
+    theme: 'unsupported',
+  }),
+  originalReleaseYear: 'approximate',
+  durations: true,
+}) as Readonly<CatalogCapabilities>
+
+export interface SpotifyCatalogDeps {
+  config: SpotifyConfig
+  /** Token source of the connected account (normally the room host's). */
+  tokens: SpotifyAccessTokenSource
+  fetch?: typeof fetch
+  sleep?: (ms: number) => Promise<void>
+  /** ISO 3166-1 alpha-2 market or 'from_token'. Omitted when undefined. */
+  market?: string
+}
+
+/** Throws SpotifyGameplayDisabledError / SpotifyNotConfiguredError unless explicitly enabled. */
+export function createSpotifyCatalog(deps: SpotifyCatalogDeps): CatalogProvider {
+  assertSpotifyEnabled(deps.config)
+  const api = createSpotifyApiClient({ tokens: deps.tokens, fetch: deps.fetch, sleep: deps.sleep })
+
+  async function searchTracks(q: string, limit: number, offset = 0): Promise<Track[]> {
+    const body = await api.request('GET', '/search', {
+      query: {
+        q,
+        type: 'track',
+        limit: Math.min(SPOTIFY_SEARCH_LIMIT_MAX, Math.max(1, limit)),
+        offset,
+        market: deps.market,
+      },
+    })
+    const items =
+      isRecord(body) && isRecord(body.tracks) && Array.isArray(body.tracks.items)
+        ? body.tracks.items
+        : []
+    return items.flatMap((item) => {
+      const t = parseSpotifyTrack(item)
+      return t ? [t] : []
+    })
+  }
+
+  function support(categoryIds: readonly CategoryId[]): CategorySupport {
+    if (!validateCategoryCombination(categoryIds).ok) {
+      return { supported: false, reliability: 'unsupported', estimatedTrackCount: null }
+    }
+    const kinds = new Set(categoryIds.map((id) => getCategory(id).kind))
+    if (kinds.has('any'))
+      return { supported: true, reliability: 'reliable', estimatedTrackCount: null }
+    // 'custom' would need playlist import (not implemented); genre/region/theme have no reliable data.
+    if ([...kinds].some((k) => k !== 'decade')) {
+      return { supported: false, reliability: 'unsupported', estimatedTrackCount: null }
+    }
+    return { supported: true, reliability: 'approximate', estimatedTrackCount: null }
+  }
+
+  return {
+    source: 'spotify',
+    displayName: 'Spotify',
+
+    capabilities: () => ({
+      ...SPOTIFY_CATALOG_CAPABILITIES,
+      filters: { ...SPOTIFY_CATALOG_CAPABILITIES.filters },
+    }),
+
+    async availability(): Promise<ProviderAvailability> {
+      try {
+        const token = await deps.tokens.getAccessToken()
+        return token ? { available: true } : { available: false, reason: 'not_authorized' }
+      } catch {
+        return {
+          available: false,
+          reason: 'error',
+          detail: 'Could not obtain a Spotify access token.',
+        }
+      }
+    },
+
+    categorySupport: support,
+
+    async suggest(request: SuggestRequest): Promise<Track[]> {
+      if (request.limit <= 0 || !support(request.categoryIds).supported) return []
+      const decades = decadesOf(request.categoryIds)
+      const decade =
+        decades.length > 0 ? decades[Math.floor(request.rng() * decades.length)] : undefined
+      const q = `${randomLetter(request.rng)}${decade != null ? ` year:${decade}-${decade + 9}` : ''}`
+      const offset = Math.floor(request.rng() * (SPOTIFY_SUGGEST_MAX_OFFSET + 1))
+      const exclude = new Set(request.excludeTrackIds)
+      const tracks = await searchTracks(q, SPOTIFY_SEARCH_LIMIT_MAX, offset)
+      return tracks
+        .filter((t) => !exclude.has(t.id) && matchesCategories(t, request.categoryIds))
+        .slice(0, request.limit)
+    },
+
+    async search(request: SearchRequest): Promise<Track[]> {
+      const text = sanitizeQuery(request.query)
+      if (!text || request.limit <= 0) return []
+      // Restrict to the room's decades where possible (other filter kinds are unsupported → ignored).
+      const decades = request.categoryIds ? decadesOf(request.categoryIds) : []
+      const yearFilter =
+        decades.length > 0 ? ` year:${Math.min(...decades)}-${Math.max(...decades) + 9}` : ''
+      const exclude = new Set(request.excludeTrackIds)
+      const tracks = await searchTracks(`${text}${yearFilter}`, request.limit)
+      const decadeIds = (request.categoryIds ?? []).filter(
+        (id) => getCategory(id).kind === 'decade',
+      )
+      return tracks
+        .filter(
+          (t) => !exclude.has(t.id) && (decadeIds.length === 0 || matchesCategories(t, decadeIds)),
+        )
+        .slice(0, Math.min(request.limit, SPOTIFY_SEARCH_LIMIT_MAX))
+    },
+
+    async getTrack(trackId: string): Promise<Track | null> {
+      const id = spotifyTrackIdOf(trackId)
+      if (!id) return null
+      try {
+        const body = await api.request('GET', `/tracks/${id}`, { query: { market: deps.market } })
+        return parseSpotifyTrack(body)
+      } catch (err) {
+        if (err instanceof SpotifyApiError && (err.status === 404 || err.status === 400))
+          return null
+        throw err
+      }
+    },
+  }
+}
+
+function decadesOf(categoryIds: readonly CategoryId[]): number[] {
+  return categoryIds.flatMap((id) => {
+    const def = getCategory(id)
+    return def.kind === 'decade' && def.decade != null ? [def.decade] : []
+  })
+}
+
+/** Strips Spotify field-filter syntax from user input so a DJ cannot inject filters. */
+function sanitizeQuery(query: string): string {
+  return query
+    .replace(/\b(artist|album|track|year|genre|isrc|upc|tag):\S*/gi, ' ')
+    .replace(/["*]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, QUERY_MAX_LENGTH)
+}
+
+function randomLetter(rng: Rng): string {
+  const letters = 'abcdefghijklmnopqrstuvwxyz'
+  return letters[Math.min(letters.length - 1, Math.floor(rng() * letters.length))] ?? 'a'
+}

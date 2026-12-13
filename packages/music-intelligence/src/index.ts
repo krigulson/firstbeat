@@ -25,3 +25,17 @@ export interface ClipSelectionInput {
 }
 
 export { selectClipWindow } from './clip-selection'
+
+// Extension point (additive): strategy pipeline for future authorized segment data,
+// difficulty estimation and adaptive difficulty. See docs/MUSIC_PROVIDER_ARCHITECTURE.md.
+export {
+  CLIP_SELECTION_DEFAULTS,
+  DEFAULT_CLIP_STRATEGIES,
+  createClipSelector,
+  curatedMarkerStrategy,
+  fixedOffsetStrategy,
+  randomWindowStrategy,
+  shortTrackStrategy,
+  unknownDurationStrategy,
+} from './clip-selection'
+export type { ClipRequest, ClipStrategy } from './clip-selection'

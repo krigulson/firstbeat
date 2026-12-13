@@ -1,0 +1,98 @@
+/** 2010s. */
+import type { Track } from '@firstbeat/shared'
+import { song } from '../define'
+
+export const TRACKS_2010S: readonly Track[] = [
+  song('Rolling in the Deep', 'Adele', 2010, '3:48', ['pop']),
+  song('Just the Way You Are', 'Bruno Mars', 2010, '3:40', ['pop']),
+  song('Firework', 'Katy Perry', 2010, '3:47', ['pop']),
+  song('Love the Way You Lie', ['Eminem', 'Rihanna'], 2010, '4:23', ['hiphop']),
+  song('Someone Like You', 'Adele', 2011, '4:45', ['pop']),
+  song('Somebody That I Used to Know', ['Gotye', 'Kimbra'], 2011, '4:04', ['pop']),
+  song('Call Me Maybe', 'Carly Rae Jepsen', 2011, '3:13', ['pop']),
+  song('Moves Like Jagger', ['Maroon 5', 'Christina Aguilera'], 2011, '3:21', ['pop']),
+  song('We Found Love', ['Rihanna', 'Calvin Harris'], 2011, '3:35', ['pop', 'dance']),
+  song('Party Rock Anthem', ['LMFAO', 'Lauren Bennett', 'GoonRock'], 2011, '4:22', [
+    'dance',
+    'hiphop',
+  ]),
+  song('Titanium', ['David Guetta', 'Sia'], 2011, '4:05', ['dance']),
+  song('Levels', 'Avicii', 2011, '3:19', ['dance']),
+  song('Little Talks', 'Of Monsters and Men', 2011, '4:26', ['pop', 'rock']),
+  song('Gangnam Style', 'PSY', 2012, '3:39', ['pop', 'dance'], { artistAliases: ['Psy'] }),
+  song('Locked Out of Heaven', 'Bruno Mars', 2012, '3:53', ['pop']),
+  song('Diamonds', 'Rihanna', 2012, '3:45', ['pop']),
+  song("Don't You Worry Child", ['Swedish House Mafia', 'John Martin'], 2012, '3:32', ['dance'], {
+    artistAliases: ['SHM'],
+  }),
+  song('Clarity', ['Zedd', 'Foxes'], 2012, '4:31', ['dance']),
+  song('Thrift Shop', ['Macklemore & Ryan Lewis', 'Wanz'], 2012, '3:55', ['hiphop'], {
+    artistAliases: ['Macklemore', 'Macklemore and Ryan Lewis'],
+  }),
+  song('Radioactive', 'Imagine Dragons', 2012, '3:06', ['rock']),
+  song('Cruise', 'Florida Georgia Line', 2012, '3:28', ['country']),
+  song(
+    'Get Lucky',
+    ['Daft Punk', 'Pharrell Williams', 'Nile Rodgers'],
+    2013,
+    '6:09',
+    ['pop', 'dance'],
+    {
+      artistAliases: ['Pharrell'],
+    },
+  ),
+  song('Wake Me Up', 'Avicii', 2013, '4:09', ['pop', 'dance']),
+  song('Animals', 'Martin Garrix', 2013, '5:04', ['dance']),
+  song('Roar', 'Katy Perry', 2013, '3:43', ['pop']),
+  song('Counting Stars', 'OneRepublic', 2013, '4:17', ['pop', 'rock'], {
+    artistAliases: ['One Republic'],
+  }),
+  song('Take Me to Church', 'Hozier', 2013, '4:01', ['rock']),
+  song('Do I Wanna Know?', 'Arctic Monkeys', 2013, '4:32', ['rock'], {
+    titleAliases: ['Do I Wanna Know'],
+  }),
+  song('Timber', ['Pitbull', 'Kesha'], 2013, '3:24', ['pop', 'dance', 'hiphop'], {
+    artistAliases: ['Ke$ha'],
+  }),
+  song('Shake It Off', 'Taylor Swift', 2014, '3:39', ['pop']),
+  song('Blank Space', 'Taylor Swift', 2014, '3:51', ['pop']),
+  song('Thinking Out Loud', 'Ed Sheeran', 2014, '4:41', ['pop']),
+  song('Uptown Funk', ['Mark Ronson', 'Bruno Mars'], 2014, '4:30', ['pop', 'dance']),
+  song('Stay with Me', 'Sam Smith', 2014, '2:52', ['pop']),
+  song('Chandelier', 'Sia', 2014, '3:36', ['pop']),
+  song('Summer', 'Calvin Harris', 2014, '3:42', ['dance']),
+  song('Firestone', ['Kygo', 'Conrad Sewell'], 2014, '4:30', ['dance']),
+  song('Hello', 'Adele', 2015, '4:55', ['pop']),
+  song('Hotline Bling', 'Drake', 2015, '4:27', ['pop', 'hiphop']),
+  song('Lean On', ['Major Lazer', 'DJ Snake', 'MØ'], 2015, '2:56', ['dance'], {
+    artistAliases: ['MO'],
+  }),
+  song('Faded', 'Alan Walker', 2015, '3:32', ['dance']),
+  song('Stressed Out', 'Twenty One Pilots', 2015, '3:22', ['rock', 'hiphop'], {
+    artistAliases: ['21 Pilots'],
+  }),
+  song('Closer', ['The Chainsmokers', 'Halsey'], 2016, '4:04', ['pop', 'dance'], {
+    artistAliases: ['Chainsmokers'],
+  }),
+  song('This Is What You Came For', ['Calvin Harris', 'Rihanna'], 2016, '3:42', ['pop', 'dance']),
+  song('Cheap Thrills', 'Sia', 2016, '3:31', ['pop', 'dance']),
+  song('Shape of You', 'Ed Sheeran', 2017, '3:53', ['pop']),
+  song('Perfect', 'Ed Sheeran', 2017, '4:23', ['pop']),
+  song('Despacito', ['Luis Fonsi', 'Daddy Yankee'], 2017, '3:48', ['pop', 'dance']),
+  song('HUMBLE.', 'Kendrick Lamar', 2017, '2:57', ['hiphop'], { titleAliases: ['Humble'] }),
+  song('Bodak Yellow', 'Cardi B', 2017, '3:43', ['hiphop']),
+  song('Rockstar', ['Post Malone', '21 Savage'], 2017, '3:38', ['hiphop']),
+  song('New Rules', 'Dua Lipa', 2017, '3:29', ['pop', 'dance']),
+  song('Believer', 'Imagine Dragons', 2017, '3:24', ['rock']),
+  song("God's Plan", 'Drake', 2018, '3:19', ['hiphop'], { titleAliases: ['Gods Plan'] }),
+  song('Sicko Mode', 'Travis Scott', 2018, '5:12', ['hiphop']),
+  song('Old Town Road', 'Lil Nas X', 2018, '1:53', ['country', 'hiphop']),
+  song('Someone You Loved', 'Lewis Capaldi', 2018, '3:02', ['pop']),
+  song('Bad Guy', 'Billie Eilish', 2019, '3:14', ['pop']),
+  song('Blinding Lights', 'The Weeknd', 2019, '3:20', ['pop', 'dance'], {
+    artistAliases: ['Weeknd'],
+  }),
+  song('Dance Monkey', 'Tones and I', 2019, '3:29', ['pop']),
+  song("Don't Start Now", 'Dua Lipa', 2019, '3:03', ['pop', 'dance']),
+  song('Watermelon Sugar', 'Harry Styles', 2019, '2:54', ['pop']),
+]

@@ -1,0 +1,117 @@
+/** 1970s. */
+import type { Track } from '@firstbeat/shared'
+import { song } from '../define'
+
+export const TRACKS_1970S: readonly Track[] = [
+  song('Let It Be', 'The Beatles', 1970, '4:03', ['pop', 'rock']),
+  song('Your Song', 'Elton John', 1970, '4:01', ['pop']),
+  song('Bridge over Troubled Water', 'Simon & Garfunkel', 1970, '4:52', ['pop'], {
+    artistAliases: ['Simon and Garfunkel'],
+  }),
+  song('ABC', 'The Jackson 5', 1970, '2:57', ['pop'], {
+    artistAliases: ['Jackson 5', 'The Jackson Five'],
+  }),
+  song("Coal Miner's Daughter", 'Loretta Lynn', 1970, '3:00', ['country']),
+  song('Layla', 'Derek and the Dominos', 1970, '7:04', ['rock']),
+  song('Paranoid', 'Black Sabbath', 1970, '2:48', ['rock']),
+  song('Lola', 'The Kinks', 1970, '4:01', ['rock']),
+  song('Stairway to Heaven', 'Led Zeppelin', 1971, '8:02', ['rock']),
+  song('Imagine', 'John Lennon', 1971, '3:03', ['pop']),
+  song('American Pie', 'Don McLean', 1971, '8:36', ['pop', 'rock']),
+  song('Life on Mars?', 'David Bowie', 1971, '3:48', ['rock'], { titleAliases: ['Life on Mars'] }),
+  song('Take Me Home, Country Roads', 'John Denver', 1971, '3:10', ['country'], {
+    titleAliases: ['Country Roads', 'Take Me Home Country Roads'],
+  }),
+  song("Baba O'Riley", 'The Who', 1971, '5:08', ['rock']),
+  song("Ain't No Sunshine", 'Bill Withers', 1971, '2:05', ['pop']),
+  song("Let's Stay Together", 'Al Green', 1971, '3:18', ['pop']),
+  song('Superstition', 'Stevie Wonder', 1972, '4:26', ['pop']),
+  song(
+    "Rocket Man (I Think It's Going to Be a Long, Long Time)",
+    'Elton John',
+    1972,
+    '4:41',
+    ['pop', 'rock'],
+    {
+      titleAliases: ['Rocket Man'],
+    },
+  ),
+  song('Crocodile Rock', 'Elton John', 1972, '3:56', ['pop', 'rock']),
+  song('Smoke on the Water', 'Deep Purple', 1972, '5:40', ['rock']),
+  song('Lean on Me', 'Bill Withers', 1972, '4:18', ['pop']),
+  song('Walk on the Wild Side', 'Lou Reed', 1972, '4:12', ['rock']),
+  song("School's Out", 'Alice Cooper', 1972, '3:30', ['rock']),
+  song('Jolene', 'Dolly Parton', 1973, '2:41', ['country']),
+  song('Angie', 'The Rolling Stones', 1973, '4:31', ['rock'], {
+    artistAliases: ['Rolling Stones', 'The Stones'],
+  }),
+  song('Dream On', 'Aerosmith', 1973, '4:28', ['rock']),
+  song('Piano Man', 'Billy Joel', 1973, '5:38', ['pop']),
+  song('Free Bird', 'Lynyrd Skynyrd', 1973, '9:08', ['rock'], { titleAliases: ['Freebird'] }),
+  song('Sweet Home Alabama', 'Lynyrd Skynyrd', 1974, '4:43', ['rock']),
+  song('I Will Always Love You', 'Dolly Parton', 1974, '2:57', ['country']),
+  song('Killer Queen', 'Queen', 1974, '3:00', ['rock']),
+  song('Kung Fu Fighting', 'Carl Douglas', 1974, '3:15', ['pop', 'dance']),
+  song('Mamma Mia', 'ABBA', 1975, '3:32', ['pop']),
+  song('Bohemian Rhapsody', 'Queen', 1975, '5:55', ['rock']),
+  song('Born to Run', 'Bruce Springsteen', 1975, '4:30', ['rock']),
+  song('Rhinestone Cowboy', 'Glen Campbell', 1975, '3:14', ['country']),
+  song('Dancing Queen', 'ABBA', 1976, '3:51', ['pop', 'dance']),
+  song('Daddy Cool', 'Boney M.', 1976, '3:29', ['pop', 'dance'], { artistAliases: ['Boney M'] }),
+  song('Hotel California', 'Eagles', 1976, '6:30', ['rock'], { artistAliases: ['The Eagles'] }),
+  song("Don't Go Breaking My Heart", ['Elton John', 'Kiki Dee'], 1976, '4:30', ['pop']),
+  song('More Than a Feeling', 'Boston', 1976, '4:45', ['rock']),
+  song("(Don't Fear) The Reaper", 'Blue Öyster Cult', 1976, '5:08', ['rock'], {
+    titleAliases: ["Don't Fear the Reaper"],
+    artistAliases: ['Blue Oyster Cult'],
+  }),
+  song('We Will Rock You', 'Queen', 1977, '2:02', ['rock']),
+  song('Dreams', 'Fleetwood Mac', 1977, '4:17', ['pop', 'rock']),
+  song('Heroes', 'David Bowie', 1977, '6:07', ['rock']),
+  song('Mr. Blue Sky', 'Electric Light Orchestra', 1977, '5:03', ['pop', 'rock'], {
+    titleAliases: ['Mr Blue Sky'],
+    artistAliases: ['ELO'],
+  }),
+  song('I Feel Love', 'Donna Summer', 1977, '5:53', ['dance']),
+  song('Three Little Birds', ['Bob Marley', 'The Wailers'], 1977, '3:00', [], {
+    artistAliases: ['Bob Marley & The Wailers', 'Bob Marley and the Wailers'],
+  }),
+  song('Lucille', 'Kenny Rogers', 1977, '3:38', ['country']),
+  song("Don't Stop Me Now", 'Queen', 1978, '3:29', ['rock']),
+  song('I Will Survive', 'Gloria Gaynor', 1978, '3:18', ['pop', 'dance']),
+  song('Y.M.C.A.', 'Village People', 1978, '4:47', ['pop', 'dance'], { titleAliases: ['YMCA'] }),
+  song('Rasputin', 'Boney M.', 1978, '4:25', ['pop', 'dance'], { artistAliases: ['Boney M'] }),
+  song('September', 'Earth, Wind & Fire', 1978, '3:35', ['pop', 'dance'], {
+    artistAliases: ['Earth Wind and Fire', 'EWF'],
+  }),
+  song('Le Freak', 'Chic', 1978, '5:30', ['dance']),
+  song('Heart of Glass', 'Blondie', 1978, '3:54', ['pop', 'rock']),
+  song('The Gambler', 'Kenny Rogers', 1978, '3:34', ['country']),
+  song('Sultans of Swing', 'Dire Straits', 1978, '5:47', ['rock']),
+  song('Wuthering Heights', 'Kate Bush', 1978, '4:28', ['pop']),
+  song('Another Brick in the Wall, Part 2', 'Pink Floyd', 1979, '3:59', ['rock'], {
+    titleAliases: ['Another Brick in the Wall', 'Another Brick in the Wall (Part 2)'],
+  }),
+  song('Highway to Hell', 'AC/DC', 1979, '3:28', ['rock'], { artistAliases: ['ACDC', 'AC DC'] }),
+  song('London Calling', 'The Clash', 1979, '3:19', ['rock']),
+  song('The Logical Song', 'Supertramp', 1979, '4:07', ['pop', 'rock']),
+  song("I Was Made for Lovin' You", 'Kiss', 1979, '4:31', ['rock', 'dance'], {
+    titleAliases: ['I Was Made for Loving You'],
+  }),
+  song("Rapper's Delight", 'The Sugarhill Gang', 1979, '14:36', ['hiphop'], {
+    artistAliases: ['Sugarhill Gang'],
+  }),
+  song('The Devil Went Down to Georgia', 'The Charlie Daniels Band', 1979, '3:34', ['country'], {
+    artistAliases: ['Charlie Daniels Band', 'Charlie Daniels'],
+  }),
+  song('Coward of the County', 'Kenny Rogers', 1979, '4:20', ['country']),
+  song('Message in a Bottle', 'The Police', 1979, '4:50', ['rock']),
+  song('Gimme! Gimme! Gimme! (A Man After Midnight)', 'ABBA', 1979, '4:52', ['pop', 'dance'], {
+    titleAliases: ['Gimme Gimme Gimme', 'Gimme! Gimme! Gimme!', 'A Man After Midnight'],
+  }),
+  song('Video Killed the Radio Star', 'The Buggles', 1979, '3:24', ['pop'], {
+    artistAliases: ['Buggles'],
+  }),
+  song('Ring My Bell', 'Anita Ward', 1979, '3:30', ['dance']),
+  song('Hot Stuff', 'Donna Summer', 1979, '3:47', ['dance', 'rock']),
+]

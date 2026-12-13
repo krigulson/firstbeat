@@ -10,9 +10,9 @@ _Last updated: 2026-12-13 (Phase 2 kickoff)_
 | Scoring engine | ✅ implemented | awards, speed bonus, penalty, ranking, game stats — 74 tests |
 | Buzzer engine | ✅ implemented | atomic first-buzz arbitration, idempotency, rate limit — 15 tests (500-iteration concurrency sim) |
 | Game engine | ✅ implemented | full state machine, DJ rotation, steal, review, pause/recovery, host migration, privacy — 95 tests incl. fuzz |
-| Music intelligence | 🚧 in progress | Agent C |
-| Built-in catalog / demo / manual providers | 🚧 in progress | Agent C |
-| Spotify provider | 🚧 in progress (gated) | Agent C — gameplay disabled by policy |
+| Music intelligence | ✅ implemented | duration-aware seeded clip windows, strategy registry, version-specific markers — 31 tests |
+| Built-in catalog / demo / manual providers | ✅ implemented | 646 curated tracks (36 Estonian), salted demo synth spec, manual cue adapter — 48 tests |
+| Spotify provider | ⛔ implemented, disabled | PKCE auth, catalog, Connect playback tested against fake fetch only; factories throw unless SPOTIFY_GAMEPLAY_ENABLED=true — 62 tests |
 | Server | 🚧 in progress | Agent B |
 | Web app | 🚧 in progress | Agent D |
 | E2E tests | ⏳ pending | Agent E |
