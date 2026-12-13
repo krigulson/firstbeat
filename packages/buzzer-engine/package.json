@@ -1,0 +1,21 @@
+{
+  "name": "@firstbeat/buzzer-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Server-authoritative buzzer arbitration",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@firstbeat/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

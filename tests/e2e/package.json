@@ -1,0 +1,17 @@
+{
+  "name": "@firstbeat/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FIRSTBEAT multiplayer end-to-end tests (Playwright)",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@firstbeat/shared": "workspace:*",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.19.0",
+    "typescript": "~6.0.3"
+  }
+}

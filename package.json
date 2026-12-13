@@ -1,0 +1,35 @@
+{
+  "name": "firstbeat",
+  "private": true,
+  "description": "FIRSTBEAT — the social music guessing game. Pick. Buzz. Win.",
+  "type": "module",
+  "packageManager": "pnpm@12.4.1",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev --parallel --filter=@firstbeat/server --filter=@firstbeat/web",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "turbo run test",
+    "test:e2e": "pnpm --filter @firstbeat/e2e test",
+    "format": "prettier --write .",
+    "start": "pnpm --filter @firstbeat/server start",
+    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.19.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "turbo": "^2.11.14",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2",
+    "vue-eslint-parser": "^10.4.2"
+  }
+}

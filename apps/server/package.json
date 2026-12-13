@@ -1,0 +1,44 @@
+{
+  "name": "@firstbeat/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FIRSTBEAT realtime game server (Fastify + Socket.IO)",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/index.ts",
+    "build": "node build.mjs",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/static": "^11.0.0",
+    "@firstbeat/answer-engine": "workspace:*",
+    "@firstbeat/buzzer-engine": "workspace:*",
+    "@firstbeat/game-engine": "workspace:*",
+    "@firstbeat/music-intelligence": "workspace:*",
+    "@firstbeat/music-provider": "workspace:*",
+    "@firstbeat/provider-mock": "workspace:*",
+    "@firstbeat/provider-spotify": "workspace:*",
+    "@firstbeat/scoring-engine": "workspace:*",
+    "@firstbeat/shared": "workspace:*",
+    "fastify": "^5.12.9",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "socket.io": "^4.8.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "@types/pg": "^8.23.1",
+    "esbuild": "^0.28.2",
+    "pino-pretty": "^13.2.0",
+    "socket.io-client": "^4.8.4",
+    "tsx": "^4.23.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

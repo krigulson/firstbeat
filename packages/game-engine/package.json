@@ -1,0 +1,25 @@
+{
+  "name": "@firstbeat/game-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Server-authoritative game state machine",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@firstbeat/shared": "workspace:*",
+    "@firstbeat/answer-engine": "workspace:*",
+    "@firstbeat/scoring-engine": "workspace:*",
+    "@firstbeat/buzzer-engine": "workspace:*",
+    "@firstbeat/music-intelligence": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,22 @@
+# Local infrastructure for FIRSTBEAT.
+# PostgreSQL is optional: without DATABASE_URL the server keeps rooms in memory.
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: firstbeat
+      POSTGRES_PASSWORD: firstbeat_local_only
+      POSTGRES_DB: firstbeat
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - firstbeat-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U firstbeat -d firstbeat']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  firstbeat-pg:
