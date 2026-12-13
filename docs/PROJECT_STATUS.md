@@ -8,8 +8,8 @@ _Last updated: 2026-12-13 (Phase 2 kickoff)_
 | Shared contracts | ✅ done | types, protocol, schemas, categories, settings, clock sync |
 | Answer engine | ✅ implemented | normalization, OSA fuzzy matching, aliases, featured artists, year tolerance — 409 tests |
 | Scoring engine | ✅ implemented | awards, speed bonus, penalty, ranking, game stats — 74 tests |
-| Buzzer engine | 🚧 in progress | Agent A2 |
-| Game engine | 🚧 in progress | Agent A2 |
+| Buzzer engine | ✅ implemented | atomic first-buzz arbitration, idempotency, rate limit — 15 tests (500-iteration concurrency sim) |
+| Game engine | ✅ implemented | full state machine, DJ rotation, steal, review, pause/recovery, host migration, privacy — 95 tests incl. fuzz |
 | Music intelligence | 🚧 in progress | Agent C |
 | Built-in catalog / demo / manual providers | 🚧 in progress | Agent C |
 | Spotify provider | 🚧 in progress (gated) | Agent C — gameplay disabled by policy |

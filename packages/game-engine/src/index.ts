@@ -1,2 +1,6 @@
 export * from './contract'
 export { createRoomEngine, restoreRoomEngine } from './room-engine'
+export { PHASE_TRANSITIONS, COMMAND_PHASES, ROUND_PHASES, canTransition } from './transitions'
+export { chooseNextDj, roundRobinAfter } from './dj-rotation'
+export type { RotationInput, RotationPlayer, RotationAttempt } from './dj-rotation'
+export { SNAPSHOT_SCHEMA_VERSION } from './model'

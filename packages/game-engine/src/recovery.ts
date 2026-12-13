@@ -1,0 +1,39 @@
+/**
+ * RECOVER_AFTER_RESTART (docs/GAME_STATE_MACHINE.md §8): the server restored a persisted snapshot.
+ *
+ * - Every participant is marked disconnected (their sockets are gone; they reconnect).
+ * - A round in progress before its reveal restarts from TRACK_SELECTION with the same DJ and
+ *   round number. Points already awarded stay in the scores; the interrupted track is excluded.
+ * - A revealed round (TRACK_REVEAL / ROUND_COMPLETE) continues with that phase's full timer.
+ * - In-game, the room waits in RECOVERING (`server_restart`) until the host sends RESUME.
+ */
+import type { Ctx } from './context'
+import { setPhaseUnderSuspension, suspend } from './context'
+import { requestSuggestions, resetRoundTrack } from './round-flow'
+import { isRoundPhase } from './transitions'
+
+export function recoverAfterRestart(ctx: Ctx, at: number): void {
+  const s = ctx.s
+  for (const p of s.players) {
+    p.connected = false
+    p.disconnectedAt = at
+  }
+  for (const sp of s.spectators) {
+    sp.connected = false
+    sp.disconnectedAt = at
+  }
+  const round = s.round
+  if (!round || !isRoundPhase(s.phase)) return
+  const t = ctx.deps.timing
+  suspend(ctx, 'RECOVERING', 'server_restart', at)
+  if (!round.reveal) {
+    if (round.track && s.game && !s.game.playedTrackIds.includes(round.track.id)) {
+      s.game.playedTrackIds.push(round.track.id)
+    }
+    resetRoundTrack(s, round, at)
+    setPhaseUnderSuspension(ctx, 'TRACK_SELECTION', at, s.settings.trackSelectionTimeSec * 1000)
+    requestSuggestions(ctx)
+    return
+  }
+  s.suspension!.remainingMs = s.phase === 'TRACK_REVEAL' ? t.trackRevealMs : t.roundCompleteMs
+}

@@ -189,6 +189,12 @@ export interface PublicPlaybackSetup {
   isRealAudio: boolean
 }
 
+/** A spectator device (e.g. TV mode) — public so the host can pick it as the demo playback device. */
+export interface PublicSpectator {
+  id: string
+  connected: boolean
+}
+
 export interface PublicRoomState {
   /** Monotonic; clients ignore snapshots older than the one they hold. */
   version: number
@@ -207,6 +213,11 @@ export interface PublicRoomState {
   players: PublicPlayer[]
   hostId: string
   spectatorCount: number
+  /**
+   * Spectator devices in the room (no names — spectators have no profile).
+   * Optional (additive, Agent D request): clients fall back to `spectatorCount` when absent.
+   */
+  spectators?: PublicSpectator[]
   playbackSetup: PublicPlaybackSetup
   gameNumber: number
   totalRounds: number
