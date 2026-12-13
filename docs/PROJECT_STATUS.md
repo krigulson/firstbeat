@@ -13,7 +13,7 @@ _Last updated: 2026-12-13 (Phase 2 kickoff)_
 | Music intelligence | ✅ implemented | duration-aware seeded clip windows, strategy registry, version-specific markers — 31 tests |
 | Built-in catalog / demo / manual providers | ✅ implemented | 646 curated tracks (36 Estonian), salted demo synth spec, manual cue adapter — 48 tests |
 | Spotify provider | ⛔ implemented, disabled | PKCE auth, catalog, Connect playback tested against fake fetch only; factories throw unless SPOTIFY_GAMEPLAY_ENABLED=true — 62 tests |
-| Server | ✅ implemented | Fastify REST + Socket.IO gateway, sessions, runtimes, playback routing, rate limits, in-memory + Postgres repos — 67 tests (Postgres tests skipped without DATABASE_URL) |
+| Server | ✅ implemented | Fastify REST + Socket.IO gateway, sessions, runtimes, playback routing, rate limits, in-memory + Postgres repos — 67 tests; Postgres repo verified against a live postgres:17 container (2 tests + restart-recovery smoke test) |
 | Web app | 🚧 in progress | Agent D |
 | E2E tests | ⏳ pending | Agent E |
 
