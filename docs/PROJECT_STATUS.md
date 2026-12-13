@@ -6,8 +6,8 @@ _Last updated: 2026-12-13 (Phase 2 kickoff)_
 |---|---|---|
 | Monorepo & tooling | ✅ done | pnpm 12, turbo, TS 6.0 strict, ESLint 10, vitest 5 |
 | Shared contracts | ✅ done | types, protocol, schemas, categories, settings, clock sync |
-| Answer engine | 🚧 in progress | Agent A1 |
-| Scoring engine | 🚧 in progress | Agent A1 |
+| Answer engine | ✅ implemented | normalization, OSA fuzzy matching, aliases, featured artists, year tolerance — 409 tests |
+| Scoring engine | ✅ implemented | awards, speed bonus, penalty, ranking, game stats — 74 tests |
 | Buzzer engine | 🚧 in progress | Agent A2 |
 | Game engine | 🚧 in progress | Agent A2 |
 | Music intelligence | 🚧 in progress | Agent C |

@@ -1,27 +1,67 @@
-// PLACEHOLDER — Agent A1 replaces with the real implementation.
+/**
+ * Answer Engine implementation. Pure functions; see README.md for the matching rules and thresholds.
+ */
 import type { AnswerInput, CriterionId } from '@firstbeat/shared'
-import type { AnswerKey, CriterionEvaluation, TextMatch } from './index'
+import type { AnswerKey, CriterionEvaluation } from './index'
+import { matchArtist, matchTitle } from './match'
+import { matchYear } from './year'
 
-export function normalizeText(_input: string): string {
-  throw new Error('NOT_IMPLEMENTED')
+export { normalizeText } from './normalize'
+export { matchTitle, matchArtist } from './match'
+export { matchYear } from './year'
+
+/** Blank = nothing but whitespace and invisible format characters (e.g. zero-width spaces). */
+function isBlank(value: string): boolean {
+  return value.replace(/[\s\p{Cf}]/gu, '') === ''
 }
-export function matchTitle(_input: string, _key: AnswerKey): TextMatch {
-  throw new Error('NOT_IMPLEMENTED')
+
+function expectedValue(criterion: CriterionId, key: AnswerKey): string {
+  switch (criterion) {
+    case 'title':
+      return key.title
+    case 'artist':
+      return key.artists.join(', ')
+    case 'year':
+      return key.year === null ? '' : String(key.year)
+  }
 }
-export function matchArtist(_input: string, _key: AnswerKey): TextMatch {
-  throw new Error('NOT_IMPLEMENTED')
-}
-export function matchYear(
-  _input: string,
-  _year: number | null,
-  _tolerance: number,
-): { verdict: 'correct' | 'incorrect'; parsedYear: number | null; delta: number | null } {
-  throw new Error('NOT_IMPLEMENTED')
-}
+
+/**
+ * Evaluates only the listed criteria (duplicates ignored). A missing or blank field is
+ * `attempted: false` / `'not_attempted'`. Text criteria may be 'close'; year is never 'close'.
+ */
 export function evaluateAnswer(
-  _answer: AnswerInput,
-  _key: AnswerKey,
-  _options: { criteria: CriterionId[]; yearTolerance: number },
+  answer: AnswerInput,
+  key: AnswerKey,
+  options: { criteria: CriterionId[]; yearTolerance: number },
 ): Partial<Record<CriterionId, CriterionEvaluation>> {
-  throw new Error('NOT_IMPLEMENTED')
+  const result: Partial<Record<CriterionId, CriterionEvaluation>> = {}
+  for (const criterion of new Set(options.criteria)) {
+    const raw = answer[criterion]
+    const submitted = typeof raw === 'string' ? raw.trim() : ''
+    const expected = expectedValue(criterion, key)
+    if (isBlank(submitted)) {
+      result[criterion] = {
+        criterion,
+        attempted: false,
+        verdict: 'not_attempted',
+        similarity: 0,
+        expected,
+        submitted: '',
+      }
+      continue
+    }
+    let verdict: CriterionEvaluation['verdict']
+    let similarity: number
+    if (criterion === 'year') {
+      verdict = matchYear(submitted, key.year, options.yearTolerance).verdict
+      similarity = verdict === 'correct' ? 1 : 0
+    } else {
+      const match = criterion === 'title' ? matchTitle(submitted, key) : matchArtist(submitted, key)
+      verdict = match.verdict
+      similarity = match.similarity
+    }
+    result[criterion] = { criterion, attempted: true, verdict, similarity, expected, submitted }
+  }
+  return result
 }
