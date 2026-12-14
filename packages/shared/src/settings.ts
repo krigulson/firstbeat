@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { CATEGORY_IDS, validateCategoryCombination } from './categories'
 import { ROOM_NAME_MAX_LENGTH } from './constants'
+import { displayText } from './text'
 
 export const CRITERION_IDS = ['title', 'artist', 'year'] as const
 export type CriterionId = (typeof CRITERION_IDS)[number]
@@ -38,7 +39,7 @@ const criterionSettingSchema = z.object({
 
 export const roomSettingsSchema = z
   .object({
-    roomName: z.string().trim().min(1).max(ROOM_NAME_MAX_LENGTH),
+    roomName: displayText(1, ROOM_NAME_MAX_LENGTH),
     categoryIds: z.array(z.enum(CATEGORY_IDS)).min(1),
     rounds: z.number().int().min(1).max(50),
     clipDurationSec: z.number().int().min(5).max(30),
@@ -110,7 +111,7 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
 /** Settings patch accepted from the host (deep-partial for nested objects). */
 export const roomSettingsPatchSchema = z
   .object({
-    roomName: z.string().trim().min(1).max(ROOM_NAME_MAX_LENGTH),
+    roomName: displayText(1, ROOM_NAME_MAX_LENGTH),
     categoryIds: z.array(z.enum(CATEGORY_IDS)).min(1),
     rounds: z.number().int().min(1).max(50),
     clipDurationSec: z.number().int().min(5).max(30),

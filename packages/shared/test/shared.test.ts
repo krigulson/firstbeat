@@ -94,3 +94,18 @@ describe('random', () => {
     expect(shuffle(createSeededRng(42), [1, 2, 3, 4, 5])).toEqual(shuffle(createSeededRng(42), [1, 2, 3, 4, 5]))
   })
 })
+
+describe('text sanitization (security review #8)', () => {
+  it('sanitizes room names and rejects invisible-only names', async () => {
+    const { roomSettingsPatchSchema, isEmojiAvatar, playbackReportSchema } = await import('../src')
+    const rlo = String.fromCodePoint(0x202e)
+    const zwsp = String.fromCodePoint(0x200b)
+    expect(roomSettingsPatchSchema.parse({ roomName: `Party${rlo}evil${zwsp}\u0000` }).roomName).toBe('Partyevil')
+    expect(roomSettingsPatchSchema.safeParse({ roomName: `${zwsp}${zwsp}` }).success).toBe(false)
+    for (const ok of ['🎧', '⚡', '⭐', '🦄', '👩‍🎤', '🇪🇪', '👍🏽']) expect(isEmojiAvatar(ok), ok).toBe(true)
+    for (const bad of ['x', '<b>x</b>', `${rlo}🎧`, '\u0007', '🎧 ', '']) expect(isEmojiAvatar(bad), bad).toBe(false)
+    const base = { commandId: 'c1', roundNumber: 1, status: 'error' as const }
+    expect(playbackReportSchema.safeParse({ ...base, errorCode: 'autoplay_blocked' }).success).toBe(true)
+    expect(playbackReportSchema.safeParse({ ...base, errorCode: '<img src=x>' }).success).toBe(false)
+  })
+})

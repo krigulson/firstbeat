@@ -12,31 +12,7 @@ import {
   SEARCH_QUERY_MAX_LENGTH,
 } from './constants'
 import { roomSettingsPatchSchema } from './settings'
-
-/** Control, zero-width, and bidi-override characters stripped from user display text. */
-const UNSAFE_TEXT_CHARS = new RegExp(
-  [
-    [0x0000, 0x001f],
-    [0x007f, 0x009f],
-    [0x200b, 0x200f],
-    [0x2028, 0x202e],
-    [0x2066, 0x2069],
-  ]
-    .map(([a, b]) => `[\\u{${a!.toString(16)}}-\\u{${b!.toString(16)}}]`)
-    .join("|"),
-  "gu",
-)
-
-/** Strip control characters and collapse whitespace. */
-export function sanitizeDisplayText(value: string): string {
-  return value.replace(UNSAFE_TEXT_CHARS, "").replace(/\s+/g, " ").trim()
-}
-
-const displayText = (min: number, max: number) =>
-  z
-    .string()
-    .transform(sanitizeDisplayText)
-    .pipe(z.string().min(min).max(max))
+import { displayText, isEmojiAvatar, sanitizeDisplayText } from './text'
 
 export const roomCodeSchema = z
   .string()
@@ -49,7 +25,7 @@ export const roomCodeSchema = z
   )
 
 export const avatarSchema = z.object({
-  emoji: z.string().min(1).max(16),
+  emoji: z.string().min(1).max(16).refine(isEmojiAvatar, 'INVALID_EMOJI'),
   hue: z.number().int().min(0).max(359),
 })
 
@@ -111,5 +87,6 @@ export const playbackReportSchema = z.object({
   roundNumber: z.number().int().min(0).max(1000),
   status: z.enum(['ready', 'playing', 'paused', 'stopped', 'error']),
   positionMs: z.number().min(0).max(10 * 60_000).optional(),
-  errorCode: z.string().max(64).optional(),
+  /** Machine code such as 'autoplay_blocked'; restricted so it can be shown publicly. */
+  errorCode: z.string().regex(/^[a-z][a-z0-9_]{0,47}$/).optional(),
 })
