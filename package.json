@@ -16,7 +16,7 @@
     "test": "turbo run test",
     "test:e2e": "pnpm --filter @firstbeat/e2e test",
     "format": "prettier --write .",
-    "start": "pnpm --filter @firstbeat/server start",
+    "start": "NODE_ENV=production pnpm --filter @firstbeat/server start",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"
   },
   "devDependencies": {
