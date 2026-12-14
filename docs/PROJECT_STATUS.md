@@ -14,7 +14,7 @@ _Last updated: 2026-12-13 (Phase 2 kickoff)_
 | Built-in catalog / demo / manual providers | ✅ implemented | 646 curated tracks (36 Estonian), salted demo synth spec, manual cue adapter — 48 tests |
 | Spotify provider | ⛔ implemented, disabled | PKCE auth, catalog, Connect playback tested against fake fetch only; factories throw unless SPOTIFY_GAMEPLAY_ENABLED=true — 62 tests |
 | Server | ✅ implemented | Fastify REST + Socket.IO gateway, sessions, runtimes, playback routing, rate limits, in-memory + Postgres repos — 67 tests; Postgres repo verified against a live postgres:17 container (2 tests + restart-recovery smoke test) |
-| Web app | 🚧 in progress | Agent D |
+| Web app | ✅ implemented | Vue 3 PWA, ~30 design-system components, all screens per phase × role, TV mode, demo synth, manual DJ prompts, et/en — 61 tests; live 3-context game verified in Chromium |
 | E2E tests | ⏳ pending | Agent E |
 
 ## Known limitations

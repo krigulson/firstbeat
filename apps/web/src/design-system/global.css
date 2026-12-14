@@ -1,0 +1,250 @@
+/* FIRSTBEAT global styles: reset, background glows, safe areas, focus and motion handling. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  color-scheme: dark;
+  background: var(--fb-bg);
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  font-family: var(--fb-font-body);
+  font-size: var(--fb-text-md);
+  line-height: 1.45;
+  color: var(--fb-text);
+  background-color: var(--fb-bg);
+  /* Concert-like ambience: soft radial purple / magenta glows (concept board). */
+  background-image:
+    radial-gradient(120% 60% at 50% -10%, rgba(123, 92, 255, 0.28), transparent 60%),
+    radial-gradient(70% 45% at 100% 35%, rgba(255, 79, 219, 0.1), transparent 70%),
+    radial-gradient(70% 45% at 0% 70%, rgba(123, 92, 255, 0.12), transparent 70%),
+    radial-gradient(90% 40% at 50% 110%, rgba(168, 85, 247, 0.16), transparent 70%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior-y: none;
+}
+
+#app {
+  min-height: 100dvh;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-family: var(--fb-font-display);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: var(--fb-cyan);
+}
+
+img,
+svg {
+  display: block;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Visible focus for keyboard users only. */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--fb-focus-ring);
+}
+
+::selection {
+  background: rgba(123, 92, 255, 0.55);
+  color: #fff;
+}
+
+.fb-sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.fb-display {
+  font-family: var(--fb-font-display);
+}
+
+.fb-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-muted {
+  color: var(--fb-text-muted);
+}
+
+/* Phone page shell: centered column, safe areas, dynamic viewport height. */
+.fb-page {
+  width: 100%;
+  max-width: var(--fb-page-max);
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: calc(var(--fb-safe-top) + var(--fb-space-4)) calc(var(--fb-safe-right) + var(--fb-space-5))
+    calc(var(--fb-safe-bottom) + var(--fb-space-5)) calc(var(--fb-safe-left) + var(--fb-space-5));
+  display: flex;
+  flex-direction: column;
+}
+
+.fb-section-title {
+  font-family: var(--fb-font-display);
+  font-size: var(--fb-text-lg);
+  font-weight: 700;
+}
+
+.fb-eyebrow {
+  font-size: var(--fb-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fb-text-muted);
+}
+
+/* Shared transitions */
+.fb-fade-enter-active,
+.fb-fade-leave-active {
+  transition: opacity var(--fb-dur) var(--fb-ease-out);
+}
+.fb-fade-enter-from,
+.fb-fade-leave-to {
+  opacity: 0;
+}
+
+.fb-screen-enter-active {
+  transition:
+    opacity var(--fb-dur-slow) var(--fb-ease-out),
+    transform var(--fb-dur-slow) var(--fb-ease-out);
+}
+.fb-screen-leave-active {
+  transition:
+    opacity var(--fb-dur-fast) ease-in,
+    transform var(--fb-dur-fast) ease-in;
+  position: absolute;
+  inset: 0;
+}
+.fb-screen-enter-from {
+  opacity: 0;
+  transform: translateY(14px) scale(0.985);
+}
+.fb-screen-leave-to {
+  opacity: 0;
+  transform: scale(1.01);
+}
+
+@keyframes fb-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes fb-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-8px);
+  }
+  40% {
+    transform: translateX(7px);
+  }
+  60% {
+    transform: translateX(-5px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes fb-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes fb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fb-pulse-soft {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Reduced motion: animations collapse to near-instant fades (DESIGN_SYSTEM.md §3). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+  .fb-screen-enter-from,
+  .fb-screen-leave-to {
+    transform: none;
+  }
+}

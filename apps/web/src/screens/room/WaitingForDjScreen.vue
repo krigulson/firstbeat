@@ -1,0 +1,106 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import CountdownRing from '@/design-system/components/CountdownRing.vue'
+import EqualizerBars from '@/design-system/components/EqualizerBars.vue'
+import LeaderboardList from '@/design-system/components/LeaderboardList.vue'
+import PlayerAvatar from '@/design-system/components/PlayerAvatar.vue'
+import AppCard from '@/design-system/components/AppCard.vue'
+import { useRoomStore } from '@/stores/room'
+
+const room = useRoomStore()
+const { t } = useI18n()
+const dj = computed(() => room.dj)
+const locked = computed(() => !!room.round?.trackSelected)
+const totalMs = computed(() => (room.publicState?.settings.trackSelectionTimeSec ?? 30) * 1000)
+</script>
+
+<template>
+  <section class="fb-wait">
+    <div class="fb-wait__stage" aria-live="polite">
+      <div class="fb-wait__avatar">
+        <span class="fb-wait__pulse" aria-hidden="true" />
+        <span class="fb-wait__pulse fb-wait__pulse--2" aria-hidden="true" />
+        <PlayerAvatar v-if="dj" :avatar="dj.avatar" :size="116" dj highlight />
+      </div>
+      <h1 class="fb-wait__title">
+        {{ locked ? t('dj.trackSelected') : t('dj.waitingTitle', { name: dj?.name ?? '' }) }}
+      </h1>
+      <p class="fb-wait__hint">{{ t('dj.waitingHint') }}</p>
+      <CountdownRing v-if="!locked" :deadline="room.publicState?.deadline ?? null" :total-ms="totalMs" :size="64" />
+    </div>
+    <AppCard padding="sm" class="fb-wait__board">
+      <LeaderboardList
+        v-if="room.publicState"
+        :players="room.publicState.players"
+        :me-id="room.participantId"
+        :limit="4"
+        size="sm"
+      />
+    </AppCard>
+    <EqualizerBars class="fb-wait__eq" :active="true" :count="22" />
+  </section>
+</template>
+
+<style scoped>
+.fb-wait {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1;
+}
+.fb-wait__stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+.fb-wait__avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 180px;
+  height: 180px;
+}
+.fb-wait__pulse {
+  position: absolute;
+  inset: 20px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 229, 255, 0.5);
+  animation: fb-wait-ring 2.2s ease-out infinite;
+}
+.fb-wait__pulse--2 {
+  animation-delay: 1.1s;
+  border-color: rgba(255, 79, 219, 0.5);
+}
+.fb-wait__title {
+  font-size: 1.5rem;
+}
+.fb-wait__hint {
+  color: var(--fb-text-muted);
+}
+.fb-wait__eq {
+  margin: 0 -20px -20px;
+  width: calc(100% + 40px);
+  height: 70px;
+}
+@keyframes fb-wait-ring {
+  from {
+    transform: scale(0.8);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-wait__pulse {
+    animation: none;
+    opacity: 0.4;
+  }
+}
+</style>
