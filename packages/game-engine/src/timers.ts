@@ -1,7 +1,8 @@
 /**
  * Deadlines. The engine never schedules anything itself: it exposes the earliest pending deadline
  * and processes every due deadline in `tick(now)`, each at its own scheduled time (so a late tick
- * cascades through phases exactly as if it had been on time).
+ * cascades through phases exactly as if it had been on time) — but never earlier than the start of
+ * the current phase / suspension (`processingFloor`).
  */
 import type { TimingConfig } from '@firstbeat/shared'
 import type { Ctx } from './context'
@@ -35,6 +36,14 @@ export interface PendingDeadline {
   at: number
 }
 
+/**
+ * Earliest time a due deadline may be processed at: never before the current phase / suspension
+ * started (a grace period that became actionable later must not run back-dated).
+ */
+export function processingFloor(s: EngineState): number {
+  return Math.max(s.phaseStartedAt, s.suspension?.since ?? Number.NEGATIVE_INFINITY)
+}
+
 /** Order used when several deadlines fall on the same millisecond. */
 const PRIORITY: Record<DeadlineKind, number> = { host_grace: 0, dj_grace: 1, play_start: 2, phase: 3 }
 
@@ -55,7 +64,12 @@ export function pendingDeadlines(s: EngineState, timing: TimingConfig): PendingD
     const selecting = !s.suspension && s.phase === 'TRACK_SELECTION' && !round.track && !round.awaitingAutoTrack
     const djLost = s.suspension?.kind === 'RECOVERING' && s.suspension.reason === 'dj_lost'
     if (dj && djOffline && (selecting || djLost)) {
-      out.push({ kind: 'dj_grace', at: dj.disconnectedAt! + timing.djDisconnectGraceMs })
+      // The grace only counts active time of the current segment: TRACK_SELECTION since it started
+      // or was resumed, RECOVERING(dj_lost) since it was entered. Time spent PAUSED / RECOVERING
+      // (or offline before the segment began) never counts, so a resume cannot run a back-dated
+      // grace cascade.
+      const segmentStart = selecting ? s.phaseStartedAt : s.suspension!.since
+      out.push({ kind: 'dj_grace', at: Math.max(dj.disconnectedAt!, segmentStart) + timing.djDisconnectGraceMs })
     }
     if (!s.suspension && s.phase === 'LISTENING' && round.playback.playStartDeadline != null) {
       out.push({ kind: 'play_start', at: round.playback.playStartDeadline })
@@ -84,8 +98,8 @@ export function processDeadline(ctx: Ctx, deadline: PendingDeadline): void {
     case 'play_start': {
       const round = ctx.s.round!
       round.playback.errorCode = 'playback_start_timeout'
-      markStatus(round, 'error', round.playback.positionMs, at)
       enterRecovering(ctx, 'playback_error', at)
+      markStatus(round, 'error', round.playback.pausedAtClipMs, at)
       return
     }
     case 'phase':

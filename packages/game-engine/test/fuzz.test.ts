@@ -5,13 +5,14 @@
  *  - versions are monotonic; rejected commands do not bump them
  *  - the public state never contains the unrevealed track
  *  - nextDeadline() never lies in the past after a tick
+ *  - the persisted state stays small (bounded buzzer bookkeeping, pruned spectators)
  */
 import { describe, expect, it } from 'vitest'
 import { createSeededRng, pickRandom, randomInt, type GamePhase, type Rng } from '@firstbeat/shared'
 import type { EngineCommand } from '../src'
 import { CLOSE_TITLE, Harness, correctAnswer } from './harness'
 
-function randomCommand(h: Harness, rng: Rng): EngineCommand | 'tick' | 'advance' {
+function randomCommand(h: Harness, rng: Rng): EngineCommand | 'tick' | 'advance' | 'restart' {
   const pub = h.pub()
   const ids = pub.players.map((p) => p.id)
   const anyId = pickRandom(rng, [...ids, 'ghost']) ?? 'ghost'
@@ -26,6 +27,9 @@ function randomCommand(h: Harness, rng: Rng): EngineCommand | 'tick' | 'advance'
   const roll = rng()
   if (roll < 0.25) return 'advance'
   if (roll < 0.32) return 'tick'
+  if (roll < 0.335) return 'restart'
+  const autoReq = h.effectsOf('REQUEST_AUTO_TRACK').at(-1)
+  const sugReq = h.effectsOf('REQUEST_SUGGESTIONS').at(-1)
   const options: Array<() => EngineCommand> = [
     () => ({ type: 'BUZZ', playerId: anyId, windowId: round?.buzzer.windowId ?? 'w', buzzId: h.newId() }),
     () => ({ type: 'BUZZ', playerId: anyId, windowId: round?.buzzer.windowId ?? 'w', buzzId: h.newId() }),
@@ -46,10 +50,22 @@ function randomCommand(h: Harness, rng: Rng): EngineCommand | 'tick' | 'advance'
     () => ({ type: 'RESUME', by: host }),
     () => ({ type: 'RESUME', by: host }),
     () => ({ type: 'SKIP_ROUND', by: rng() < 0.8 ? host : 'system' }),
+    () => ({ type: 'SKIP_ROUND', by: 'system', requestId: autoReq?.requestId ?? 'none' }),
+    () => ({
+      type: 'SELECT_TRACK',
+      by: autoReq?.djId ?? dj,
+      roundNumber: autoReq?.roundNumber ?? 1,
+      track: h.freshTracks(1)[0]!,
+      requestId: autoReq?.requestId ?? 'none',
+    }),
+    () => ({ type: 'SPECTATOR_LEAVE', spectatorId: rng() < 0.8 ? 'tv' : `tv-${randomInt(rng, 1, 40)}` }),
+    () => ({ type: 'SPECTATOR_CONNECTION', spectatorId: `tv-${randomInt(rng, 1, 40)}`, connected: rng() < 0.5 }),
+    () => ({ type: 'KICK_SPECTATOR', by: rng() < 0.8 ? host : anyId, spectatorId: 'tv' }),
     () => ({ type: 'TRANSFER_HOST', by: host, playerId: anyId }),
     () => ({
       type: 'SET_SUGGESTIONS',
       roundNumber: round?.number ?? 1,
+      requestId: rng() < 0.7 ? sugReq?.requestId : 'stale-request',
       tracks: h.freshTracks(randomInt(rng, 0, 3)),
       status: rng() < 0.8 ? 'ready' : 'error',
     }),
@@ -97,7 +113,8 @@ function progressMove(h: Harness, rng: Rng): EngineCommand | 'advance' | null {
       if (pub.phase === 'TRACK_SELECTION' && h.engine.currentSuggestions().length > 0 && rng() < 0.7) {
         return { type: 'SELECT_TRACK', by: round.djId, roundNumber: round.number, track: h.engine.currentSuggestions()[0]! }
       }
-      return { type: 'SET_SUGGESTIONS', roundNumber: round.number, tracks: h.freshTracks(2), status: 'ready' }
+      const req = h.effectsOf('REQUEST_SUGGESTIONS').at(-1)
+      return { type: 'SET_SUGGESTIONS', roundNumber: round.number, requestId: req?.requestId, tracks: h.freshTracks(2), status: 'ready' }
     }
     case 'PREPARING_PLAYBACK':
     case 'COUNTDOWN': {
@@ -164,6 +181,8 @@ describe('randomized robustness', () => {
             expect(json).not.toContain(track.title)
             expect(json).not.toContain(track.providerTrackId)
           }
+          expect(JSON.stringify(x.engine.snapshot()).length).toBeLessThan(60_000)
+          expect(pub.spectators!.length).toBeLessThanOrEqual(8 + 5)
         })
         for (let step = 0; step < 250 && h.phase() !== 'ABORTED'; step++) {
           totalSteps++
@@ -174,6 +193,13 @@ describe('randomized robustness', () => {
             h.tick()
           } else if (action === 'tick') {
             h.tick()
+          } else if (action === 'restart') {
+            // Server restart: restore the snapshot (possibly much later) and recover.
+            h.restore()
+            h.now += randomInt(rng, 0, 600_000)
+            expect(h.tick()).toEqual([])
+            const result = h.cmd({ type: 'RECOVER_AFTER_RESTART' })
+            expect(result.ok, result.ok ? '' : result.error.code).toBe(true)
           } else {
             const before = h.engine.version()
             const result = h.cmd(action)

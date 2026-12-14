@@ -47,7 +47,12 @@ describe('host handling', () => {
     expect(h.pub().hostId).toBe('p3')
     h.ok({ type: 'PLAYER_LEAVE', playerId: 'p3' })
     expect(h.pub().hostId).toBe('host')
-    expect(h.effectsOf('PARTICIPANT_REMOVED').at(-1)).toEqual({ type: 'PARTICIPANT_REMOVED', playerId: 'p3', reason: 'left' })
+    expect(h.effectsOf('PARTICIPANT_REMOVED').at(-1)).toEqual({
+      type: 'PARTICIPANT_REMOVED',
+      playerId: 'p3',
+      reason: 'left',
+      participantKind: 'player',
+    })
   })
 
   it('demo controller follows the host by default', () => {

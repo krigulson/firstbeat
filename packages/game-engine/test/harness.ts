@@ -278,7 +278,7 @@ export class Harness {
   suggest(tracks: Track[] = this.freshTracks(3)): Track[] {
     const req = this.effectsOf('REQUEST_SUGGESTIONS').at(-1)
     if (!req) throw new Error('no REQUEST_SUGGESTIONS')
-    this.ok({ type: 'SET_SUGGESTIONS', roundNumber: req.roundNumber, tracks, status: 'ready' })
+    this.ok({ type: 'SET_SUGGESTIONS', roundNumber: req.roundNumber, requestId: req.requestId, tracks, status: 'ready' })
     return tracks
   }
 

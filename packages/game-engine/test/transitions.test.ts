@@ -99,6 +99,8 @@ describe('command phase table → INVALID_PHASE', () => {
       'PLAYER_UPDATE_PROFILE',
       'PLAYER_LATENCY',
       'SPECTATOR_CONNECTION',
+      'SPECTATOR_LEAVE',
+      'KICK_SPECTATOR',
       'KICK',
       'TRANSFER_HOST',
       'UPDATE_SETTINGS',

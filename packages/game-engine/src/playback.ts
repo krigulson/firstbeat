@@ -129,12 +129,12 @@ export function issuePrepare(ctx: Ctx, at: number): void {
 
 /**
  * Stops the clip timeline at `at` (buzz, pause, fault). Emits PLAYBACK pause when audio was
- * playing or scheduled.
+ * playing or scheduled. `positionMs` overrides the extrapolated clip position (audio never started).
  */
-export function pausePlayback(ctx: Ctx, at: number): number {
+export function pausePlayback(ctx: Ctx, at: number, positionMs?: number): number {
   const s = ctx.s
   const round = s.round!
-  const pos = clipPositionAt(s, round, at)
+  const pos = positionMs ?? clipPositionAt(s, round, at)
   if (round.playback.anchor) {
     issuePlayback(ctx, { action: 'pause' }, at)
     setStatus(round.playback, 'paused', pos, at)
@@ -158,29 +158,51 @@ export function stopPlayback(ctx: Ctx, at: number): void {
 }
 
 /**
+ * True while the controller has not confirmed (`playing` report) the current play/resume command,
+ * i.e. the players may not have heard anything since the anchor. Manual mode is never policed (a
+ * human operator's reports are advisory).
+ */
+export function playbackUnconfirmed(s: EngineState, round: RoundState): boolean {
+  if (s.settings.playbackMode === 'manual') return false
+  const playback = round.playback
+  if (!playback.anchor || !playback.playCommandId) return false
+  const command = playback.commands.find((c) => c.commandId === playback.playCommandId)
+  return !command || !command.reports.includes('playing')
+}
+
+/**
  * Freezes COUNTDOWN / LISTENING / STEAL: closes the buzz window, pauses audio and records where to
  * continue (`round.resumePoint`). For COUNTDOWN the existing resume point (if the countdown was a
  * re-entry) is kept; otherwise the round later starts a fresh LISTENING.
+ *
+ * If the controller never confirmed the play/resume command (start timeout, error, device lost
+ * before `playing`), the time since the window opened was not heard: the clip resumes from the
+ * anchor position and the whole window segment is kept (reaction times exclude it too).
  */
 export function freezePlayingPhase(ctx: Ctx, at: number): void {
   const s = ctx.s
   const round = s.round!
+  let frozenAtMs: number | undefined
   if (s.phase === 'LISTENING' || s.phase === 'STEAL') {
     const window = round.buzzer.window
     const clipMs = clipDurationMs(s, round)
-    const wasPlaying = round.playback.anchor != null && clipPositionAt(s, round, at) < clipMs
+    const unheard = playbackUnconfirmed(s, round)
+    const anchor = round.playback.anchor
+    const fromClipMs = unheard && anchor ? Math.min(clipMs, Math.max(0, anchor.fromClipMs)) : clipPositionAt(s, round, at)
+    const segmentMs = window ? (unheard ? window.closesAt - window.opensAt : window.closesAt - at) : 0
     const point: ResumePoint = {
       phase: s.phase,
-      windowRemainingMs: window ? Math.max(0, window.closesAt - at) : 0,
-      fromClipMs: clipPositionAt(s, round, at),
-      wasPlaying,
-      elapsedOpenMs: round.windowElapsedBeforeMs + (window ? Math.max(0, at - window.opensAt) : 0),
+      windowRemainingMs: Math.max(0, segmentMs),
+      fromClipMs,
+      wasPlaying: anchor != null && fromClipMs < clipMs,
+      elapsedOpenMs: round.windowElapsedBeforeMs + (window && !unheard ? Math.max(0, at - window.opensAt) : 0),
       eligiblePlayerIds: window ? [...window.eligiblePlayerIds] : [],
     }
     round.resumePoint = point
     round.buzzer = closeWindow(round.buzzer, at)
+    frozenAtMs = fromClipMs
   }
-  pausePlayback(ctx, at)
+  pausePlayback(ctx, at, frozenAtMs)
   s.deadline = null
 }
 

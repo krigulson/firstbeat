@@ -88,15 +88,19 @@ describe('duplicate commands are idempotent', () => {
     const first = h.cmd({ type: 'BUZZ', playerId: a!, windowId, buzzId: 'buzz-a' })
     expect(first.ok).toBe(true)
     const v = h.engine.version()
-    // The winner's retry (phase already BUZZ_LOCKED) is acknowledged again.
-    expect(h.cmd({ type: 'BUZZ', playerId: a!, windowId, buzzId: 'buzz-a' })).toEqual({ ok: true, effects: [] })
+    // The winner's retry (phase already BUZZ_LOCKED) is acknowledged again, with the same outcome.
+    expect(h.cmd({ type: 'BUZZ', playerId: a!, windowId, buzzId: 'buzz-a' })).toEqual({
+      ok: true,
+      effects: [],
+      outcome: { buzz: { accepted: true, winnerId: a } },
+    })
     const lost = h.cmd({ type: 'BUZZ', playerId: b!, windowId, buzzId: 'buzz-b' })
     expect(lost).toEqual({ ok: false, error: { code: 'BUZZER_LOCKED', message: `winner:${a}` } })
     expect(h.cmd({ type: 'BUZZ', playerId: b!, windowId, buzzId: 'buzz-b' })).toEqual(lost)
     expect(h.engine.version()).toBe(v)
   })
 
-  it('re-submitted answers, decided reviews and repeated reports are DUPLICATE', () => {
+  it('re-submitted answers are ALREADY_SUBMITTED; decided reviews and repeated reports are DUPLICATE', () => {
     const h = new Harness({ settings: { validationMode: 'dj_review' } })
     h.start()
     const track = h.toListening()
@@ -106,7 +110,9 @@ describe('duplicate commands are idempotent', () => {
     expect(matchTitle(CLOSE_TITLE, keyOf(track)).verdict).toBe('close')
     expect(h.cmd({ type: 'SUBMIT_ANSWER', playerId: a!, attemptId, answer: { title: CLOSE_TITLE } }).ok).toBe(true)
     const v = h.engine.version()
-    expect(h.err({ type: 'SUBMIT_ANSWER', playerId: a!, attemptId, answer: correctAnswer(track) })).toBe('DUPLICATE')
+    expect(h.err({ type: 'SUBMIT_ANSWER', playerId: a!, attemptId, answer: correctAnswer(track) })).toBe(
+      'ALREADY_SUBMITTED',
+    )
     const review = h.priv(h.dj()).dj!.reviews[0]!
     h.ok({ type: 'REVIEW_DECISION', by: h.dj(), reviewId: review.reviewId, accept: true })
     expect(h.err({ type: 'REVIEW_DECISION', by: h.dj(), reviewId: review.reviewId, accept: false })).toBe('DUPLICATE')

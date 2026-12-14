@@ -1,7 +1,7 @@
 /**
- * Mutable working context for one `handle()` / `tick()` call. The facade runs every call on a
- * deep copy of the state and only commits it on success, so a rejected command can never leave a
- * partial change behind.
+ * Mutable working context for one `handle()` / `tick()` call. The facade runs every state-changing
+ * call on a draft copy of the state and only commits it on success, so a rejected command can never
+ * leave a partial change behind.
  */
 import type { ErrorCode, GameEvent, GamePhase, Rng, TimingConfig } from '@firstbeat/shared'
 import type { EngineEffect } from './contract'
@@ -18,6 +18,13 @@ export interface Ctx {
   s: EngineState
   deps: EngineDeps
   effects: EngineEffect[]
+  /**
+   * Set by handlers whose command turned out to change nothing (e.g. an unchanged connection
+   * flag). The facade then keeps the committed state and does not bump the version.
+   */
+  noop?: boolean
+  /** Command-specific outcome returned with a successful result (EngineResult.outcome). */
+  outcome?: { buzz?: { accepted: boolean; winnerId: string | null } }
 }
 
 /** A validation failure: the command is rejected and nothing changes. */

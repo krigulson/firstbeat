@@ -160,6 +160,9 @@ export function newRound(s: EngineState, number: number, dj: { id: string; seat:
     suggestions: [],
     suggestionsStatus: 'loading',
     awaitingAutoTrack: false,
+    suggestionsRequestId: null,
+    autoTrackRequestId: null,
+    pendingAutoReply: null,
     djGraceHandledFor: null,
     playback: newPlayback(at),
     buzzer: createBuzzerState(),
@@ -181,11 +184,16 @@ export function resetRoundTrack(s: EngineState, round: RoundState, at: number): 
   Object.assign(round, fresh)
 }
 
+/** Emits REQUEST_SUGGESTIONS with a fresh requestId; only the reply echoing it is accepted. */
 export function requestSuggestions(ctx: Ctx): void {
   const s = ctx.s
   const round = s.round!
+  const requestId = ctx.deps.newId()
+  round.suggestionsRequestId = requestId
   emit(ctx, {
     type: 'REQUEST_SUGGESTIONS',
+    requestId,
+    gameNumber: s.gameNumber,
     roundNumber: round.number,
     djId: round.djId,
     categoryIds: [...s.settings.categoryIds],
@@ -193,11 +201,23 @@ export function requestSuggestions(ctx: Ctx): void {
   })
 }
 
-/** `preferred` if connected; else the next connected player after its seat (or `afterSeat`); else anyone. */
-function resolveDj(s: EngineState, preferredId: string | null, afterSeat: number): PlayerRecord {
+/**
+ * `preferred` if connected; else the next connected player after its seat (or `afterSeat`); else
+ * anyone. The previous round's DJ is skipped unless nobody else is connected (§6: no two turns in a
+ * row while another player could take the round).
+ */
+function resolveDj(
+  s: EngineState,
+  preferredId: string | null,
+  afterSeat: number,
+  previousDjId: string | null,
+): PlayerRecord {
   const preferred = preferredId ? findPlayer(s, preferredId) : undefined
-  if (preferred?.connected) return preferred
-  const next = roundRobinAfter(rotationPlayers(s), preferred?.seat ?? afterSeat, null)
+  const othersConnected = connectedPlayers(s).some((p) => p.id !== previousDjId)
+  if (preferred?.connected && (preferred.id !== previousDjId || !othersConnected)) return preferred
+  const players = rotationPlayers(s)
+  const from = preferred?.seat ?? afterSeat
+  const next = roundRobinAfter(players, from, previousDjId) ?? roundRobinAfter(players, from, null)
   const chosen = (next ? findPlayer(s, next) : undefined) ?? preferred ?? playersBySeat(s)[0]
   if (!chosen) throw new Error('No player available to be DJ')
   return chosen
@@ -215,12 +235,19 @@ export function startGame(ctx: Ctx, at: number): void {
   // The first DJ is chosen uniformly at random among connected players.
   const first = pickRandom(ctx.deps.rng, connectedPlayers(s)) ?? playersBySeat(s)[0]
   if (!first) throw new Error('Cannot start a game without players')
-  beginRound(ctx, 1, first.id, first.seat, at)
+  beginRound(ctx, 1, first.id, first.seat, at, null)
 }
 
-export function beginRound(ctx: Ctx, number: number, preferredDjId: string | null, afterSeat: number, at: number): void {
+export function beginRound(
+  ctx: Ctx,
+  number: number,
+  preferredDjId: string | null,
+  afterSeat: number,
+  at: number,
+  previousDjId: string | null,
+): void {
   const s = ctx.s
-  const dj = resolveDj(s, preferredDjId, afterSeat)
+  const dj = resolveDj(s, preferredDjId, afterSeat, previousDjId)
   s.previousRanks = currentRanks(s)
   s.round = newRound(s, number, dj, at)
   setPhase(ctx, 'DJ_SELECTION', at, at + ctx.deps.timing.djAnnounceMs)
@@ -280,6 +307,8 @@ export function selectTrack(ctx: Ctx, track: Track, auto: boolean, at: number): 
   round.track = cloneTrack(track)
   round.autoSelected = auto
   round.awaitingAutoTrack = false
+  round.autoTrackRequestId = null
+  round.pendingAutoReply = null
   // `year` cannot be scored when the original year is unknown.
   round.criteria = freshCriteria(s.settings).map((c) =>
     c.id === 'year' && track.originalYear == null ? { ...c, status: 'closed' as const } : c,
@@ -315,8 +344,13 @@ export function autoSelectTrack(ctx: Ctx, at: number): void {
   }
   if (round.awaitingAutoTrack) return
   round.awaitingAutoTrack = true
+  const requestId = ctx.deps.newId()
+  round.autoTrackRequestId = requestId
+  round.pendingAutoReply = null
   emit(ctx, {
     type: 'REQUEST_AUTO_TRACK',
+    requestId,
+    gameNumber: s.gameNumber,
     roundNumber: round.number,
     djId: round.djId,
     categoryIds: [...s.settings.categoryIds],
@@ -324,6 +358,26 @@ export function autoSelectTrack(ctx: Ctx, at: number): void {
   })
   // Safety net: if the server never answers, the round is skipped (see GAME_STATE_MACHINE.md).
   armTimer(ctx, at, ctx.deps.timing.preparePlaybackTimeoutMs)
+}
+
+/**
+ * Applies the server's answer to REQUEST_AUTO_TRACK that arrived while the room was suspended
+ * (called when the suspension ends). Returns true if the round moved on.
+ */
+export function applyPendingAutoReply(ctx: Ctx, at: number): boolean {
+  const s = ctx.s
+  const round = s.round
+  const reply = round?.pendingAutoReply
+  if (!round || !reply) return false
+  round.pendingAutoReply = null
+  if (s.phase !== 'TRACK_SELECTION' || round.track || !round.awaitingAutoTrack) return false
+  if (reply.kind === 'skip') {
+    abandonRoundWithoutTrack(ctx, at)
+    return true
+  }
+  if (playedTrackIds(s).includes(reply.track.id) || !trackPlayable(s.settings, reply.track)) return false
+  selectTrack(ctx, reply.track, true, at)
+  return true
 }
 
 // ───────────────────────────── playback phases ─────────────────────────────
@@ -528,7 +582,11 @@ export function decideReview(
 }
 
 /** Conservative default: every undecided review is rejected. */
-export function rejectPendingReviews(ctx: Ctx, decidedBy: 'timeout' | 'dj_absent', at: number): void {
+export function rejectPendingReviews(
+  ctx: Ctx,
+  decidedBy: 'timeout' | 'dj_absent' | 'player_left',
+  at: number,
+): void {
   const attempt = currentAttempt(ctx.s.round!)
   if (!attempt || attempt.status !== 'reviewing') return
   for (const review of attempt.reviews) {
@@ -556,7 +614,11 @@ export function finalizeAttempt(ctx: Ctx, at: number): void {
     reactionMs: attempt.reactionMs,
     isFirstBuzzOfRound: attempt.isFirstBuzz,
   })
-  for (const id of award.awarded) {
+  // Nothing is ever awarded to a player who is no longer in the room: their criteria stay open
+  // for steals and no points are booked.
+  const player = findPlayer(s, attempt.playerId)
+  const awarded = player ? award.awarded : []
+  for (const id of awarded) {
     const criterion = round.criteria.find((c) => c.id === id)
     // Already-awarded criteria are never awarded again.
     if (criterion && criterion.status === 'open') {
@@ -564,12 +626,11 @@ export function finalizeAttempt(ctx: Ctx, at: number): void {
       criterion.awardedTo = attempt.playerId
     }
   }
-  const player = findPlayer(s, attempt.playerId)
   if (player) player.score = applyScoreDelta(player.score, award.total)
-  attempt.points = award.total
-  attempt.speedBonus = award.speedBonus
-  attempt.penalty = award.penalty
-  attempt.awarded = [...award.awarded]
+  attempt.points = player ? award.total : 0
+  attempt.speedBonus = player ? award.speedBonus : 0
+  attempt.penalty = player ? award.penalty : 0
+  attempt.awarded = [...awarded]
   const wrong = attempt.criteria.filter((c) => attempt.verdicts[c] === 'incorrect')
   if (wrong.length > 0) {
     round.wrongCriteria[attempt.playerId] = [...new Set([...(round.wrongCriteria[attempt.playerId] ?? []), ...wrong])]
@@ -580,7 +641,7 @@ export function finalizeAttempt(ctx: Ctx, at: number): void {
     playerId: attempt.playerId,
     roundNumber: round.number,
     verdicts: { ...attempt.verdicts },
-    points: award.total,
+    points: attempt.points,
   })
   armTimer(ctx, at, ctx.deps.timing.answerResultMs)
 }
@@ -682,7 +743,7 @@ export function advanceAfterRound(ctx: Ctx, at: number): void {
   const s = ctx.s
   const round = s.round!
   if (round.number >= s.settings.rounds) enterGameComplete(ctx, at)
-  else beginRound(ctx, round.number + 1, round.reveal?.nextDjId ?? null, round.djSeat, at)
+  else beginRound(ctx, round.number + 1, round.reveal?.nextDjId ?? null, round.djSeat, at, round.djId)
 }
 
 /** A round without a track is abandoned: the next round starts (it still counts towards `rounds`). */
@@ -690,7 +751,7 @@ export function abandonRoundWithoutTrack(ctx: Ctx, at: number): void {
   const s = ctx.s
   const round = s.round!
   if (round.number >= s.settings.rounds) enterGameComplete(ctx, at)
-  else beginRound(ctx, round.number + 1, null, round.djSeat, at)
+  else beginRound(ctx, round.number + 1, null, round.djSeat, at, round.djId)
 }
 
 export function skipRound(ctx: Ctx, endReason: RevealInfo['endReason'], at: number): void {

@@ -1,9 +1,20 @@
 /**
  * RoomEngine facade (contract: ./contract.ts).
  *
- * Atomicity: `handle()` and `tick()` run on a deep copy of the state and commit it only when the
- * call succeeds, so a rejected command (or an unexpected internal error) never leaves a partial
- * change. The version bumps only when the committed state actually differs.
+ * Atomicity: state-changing `handle()` / `tick()` calls run on a draft copy of the state and commit
+ * it only when the call succeeds, so a rejected command (or an unexpected internal error) never
+ * leaves a partial change.
+ *
+ * Cost: no call serializes or compares the whole state. BUZZ — the only high-rate client command —
+ * is decided read-only on the committed state (buzz.ts); only a winning buzz takes the draft path,
+ * and a refused press at most swaps the buzzer's bounded bookkeeping in place. `tick()` copies the
+ * state only when a deadline is actually due. The version bumps on every committed change; handlers
+ * flag no-ops (`ctx.noop`), which keep the committed state and version.
+ *
+ * Restart safety: an engine created by `restoreRoomEngine` is "awaiting recovery" until
+ * RECOVER_AFTER_RESTART succeeds: `tick()` is a no-op, `nextDeadline()` is null and every other
+ * command is refused (INVALID_PHASE, message RECOVERY_PENDING), so nothing can fast-forward through
+ * the downtime or resolve the interrupted round as a side effect.
  */
 import {
   GAME_PHASES,
@@ -13,7 +24,8 @@ import {
   type SpectatorState,
   type Track,
 } from '@firstbeat/shared'
-import { dispatch } from './commands'
+import { decideBuzz } from './buzz'
+import { dispatch, type Rejection } from './commands'
 import type {
   CreateRoomEngine,
   EngineCommand,
@@ -26,15 +38,50 @@ import type {
 import { EngineError, type Ctx, type EngineDeps } from './context'
 import { SNAPSHOT_SCHEMA_VERSION, type EngineState } from './model'
 import { findPlayer } from './players'
-import { earliestDeadline, pendingDeadlines, processDeadline } from './timers'
+import { earliestDeadline, pendingDeadlines, processDeadline, processingFloor, type PendingDeadline } from './timers'
 import { isRoundPhase } from './transitions'
 import { buildPrivateState, buildPublicState, buildSpectatorState } from './views'
 
 /** Upper bound of deadlines processed in one tick (each round needs ~10). */
 const MAX_CASCADE = 10_000
 
+/** Deep copy of plain JSON data (much cheaper than a stringify/parse round trip). */
+function cloneJson<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map((item: unknown) => cloneJson(item)) as T
+  const out: Record<string, unknown> = {}
+  for (const key of Object.keys(value)) out[key] = cloneJson((value as Record<string, unknown>)[key])
+  return out as T
+}
+
 function cloneState(state: EngineState): EngineState {
-  return JSON.parse(JSON.stringify(state)) as EngineState
+  return cloneJson(state)
+}
+
+function errorOf(rejection: Rejection): { code: Rejection['code']; message?: string } {
+  return rejection.message == null ? { code: rejection.code } : { code: rejection.code, message: rejection.message }
+}
+
+/** Changes whenever processing a deadline made progress (guards against a deadline that never clears). */
+function progressKey(s: EngineState, d: PendingDeadline): string {
+  const r = s.round
+  return [
+    d.kind,
+    d.at,
+    s.phase,
+    s.phaseStartedAt,
+    s.deadline,
+    s.suspension?.kind,
+    s.suspension?.reason,
+    s.hostId,
+    r?.number,
+    r?.djId,
+    r?.djGraceHandledFor,
+    r?.track?.id,
+    r?.awaitingAutoTrack,
+    r?.attempts.length,
+    r?.attempts.at(-1)?.status,
+  ].join('|')
 }
 
 class RoomEngineImpl implements RoomEngine {
@@ -43,6 +90,8 @@ class RoomEngineImpl implements RoomEngine {
   constructor(
     state: EngineState,
     private readonly deps: EngineDeps,
+    /** Restored from a snapshot and RECOVER_AFTER_RESTART has not run yet. */
+    private awaitingRecovery = false,
   ) {
     this.state = state
   }
@@ -56,50 +105,74 @@ class RoomEngineImpl implements RoomEngine {
   }
 
   handle(command: EngineCommand, now: number): EngineResult {
-    const before = JSON.stringify(this.state)
-    const ctx: Ctx = { s: JSON.parse(before) as EngineState, deps: this.deps, effects: [] }
+    if (this.awaitingRecovery && command.type !== 'RECOVER_AFTER_RESTART') {
+      return { ok: false, error: { code: 'INVALID_PHASE', message: 'RECOVERY_PENDING' } }
+    }
+    if (command.type === 'BUZZ') {
+      // Read-only fast path: junk presses never copy (or grow) the state.
+      const decision = decideBuzz(this.state, command, now)
+      switch (decision.kind) {
+        case 'reject':
+          return { ok: false, error: errorOf(decision.rejection) }
+        case 'won':
+          return { ok: true, effects: [], outcome: { buzz: { accepted: true, winnerId: decision.winnerId } } }
+        case 'record':
+          // Refused; only the buzzer's bounded bookkeeping changes (not observable, no version bump).
+          this.state.round!.buzzer = decision.buzzer
+          return { ok: false, error: errorOf(decision.rejection) }
+        case 'accept':
+          break // a winning buzz changes the round: run it as a transaction below
+      }
+    }
+    const ctx: Ctx = { s: cloneState(this.state), deps: this.deps, effects: [] }
     try {
-      const outcome = dispatch(ctx, command, now)
-      if (outcome) {
+      const rejected = dispatch(ctx, command, now)
+      if (rejected) {
         // Refused, but the buzzer ledger (idempotency / rate limit) is kept. Not observable.
         ctx.s.version = this.state.version
         this.state = ctx.s
-        return { ok: false, error: { ...outcome.reject } }
+        return { ok: false, error: errorOf(rejected.reject) }
       }
-      this.commit(ctx.s, before)
-      return { ok: true, effects: ctx.effects }
+      if (!ctx.noop) {
+        ctx.s.version = this.state.version + 1
+        this.state = ctx.s
+      }
+      if (command.type === 'RECOVER_AFTER_RESTART') this.awaitingRecovery = false
+      return ctx.outcome ? { ok: true, effects: ctx.effects, outcome: ctx.outcome } : { ok: true, effects: ctx.effects }
     } catch (error) {
       if (error instanceof EngineError) {
         const message = error.message === error.code ? undefined : error.message
         return { ok: false, error: message ? { code: error.code, message } : { code: error.code } }
       }
-      return { ok: false, error: { code: 'INTERNAL', message: error instanceof Error ? error.message : String(error) } }
+      // Never leak internals to clients; the server logs the code (the state is untouched).
+      return { ok: false, error: { code: 'INTERNAL' } }
     }
   }
 
   tick(now: number): EngineEffect[] {
-    const before = JSON.stringify(this.state)
-    const ctx: Ctx = { s: JSON.parse(before) as EngineState, deps: this.deps, effects: [] }
+    if (this.awaitingRecovery) return []
+    const first = earliestDeadline(pendingDeadlines(this.state, this.deps.timing))
+    if (!first || first.at > now) return []
+    const ctx: Ctx = { s: cloneState(this.state), deps: this.deps, effects: [] }
     let last: string | null = null
     for (let i = 0; i < MAX_CASCADE; i++) {
       const next = earliestDeadline(pendingDeadlines(ctx.s, this.deps.timing))
       if (!next || next.at > now) break
-      const key = `${next.kind}@${next.at}:${JSON.stringify(ctx.s)}`
+      const key = progressKey(ctx.s, next)
       if (key === last) throw new Error(`Deadline ${next.kind}@${next.at} made no progress`)
       last = key
-      processDeadline(ctx, next)
+      // Each deadline runs at its scheduled time, but never before the current phase / suspension
+      // started (no back-dated cascades from grace periods that became actionable later).
+      const at = Math.min(now, Math.max(next.at, processingFloor(ctx.s)))
+      processDeadline(ctx, { kind: next.kind, at })
     }
-    this.commit(ctx.s, before)
+    ctx.s.version = this.state.version + 1
+    this.state = ctx.s
     return ctx.effects
   }
 
-  private commit(next: EngineState, before: string): void {
-    next.version = this.state.version
-    if (JSON.stringify(next) !== before) next.version += 1
-    this.state = next
-  }
-
   nextDeadline(): number | null {
+    if (this.awaitingRecovery) return null
     return earliestDeadline(pendingDeadlines(this.state, this.deps.timing))?.at ?? null
   }
 
@@ -146,7 +219,7 @@ class RoomEngineImpl implements RoomEngine {
   }
 
   snapshot(): EngineSnapshot {
-    return { schemaVersion: SNAPSHOT_SCHEMA_VERSION, data: cloneState(this.state) }
+    return { schemaVersion: SNAPSHOT_SCHEMA_VERSION, data: JSON.parse(JSON.stringify(this.state)) as EngineState }
   }
 }
 
@@ -216,11 +289,34 @@ function assertEngineState(data: unknown): asserts data is EngineState {
   if (!ok) throw new Error('INVALID_SNAPSHOT: unexpected shape')
 }
 
+/** Fills fields added after a snapshot was written (additive, same schemaVersion). */
+function normalizeState(s: EngineState): void {
+  const round = s.round as (Partial<EngineState['round']> & Record<string, unknown>) | null
+  if (!round) return
+  round.suggestionsRequestId ??= null
+  round.autoTrackRequestId ??= null
+  round.pendingAutoReply ??= null
+  const buzzer = round.buzzer as unknown as Record<string, unknown> | undefined
+  if (buzzer) {
+    // Older snapshots kept an unbounded ledger keyed by buzzId: drop it (bookkeeping only).
+    const ledger = buzzer.ledger
+    if (!isRecord(ledger) || Object.values(ledger).some((entries) => !Array.isArray(entries))) buzzer.ledger = {}
+    if (!Array.isArray(buzzer.winners)) buzzer.winners = []
+  }
+}
+
+/**
+ * Restores a persisted room after a server restart. The engine waits for RECOVER_AFTER_RESTART
+ * (tick() no-op, nextDeadline() null, other commands refused) — see the facade comment.
+ */
 export const restoreRoomEngine: RestoreRoomEngine = (snapshot, deps) => {
   if (snapshot.schemaVersion !== SNAPSHOT_SCHEMA_VERSION) {
     throw new Error(`INVALID_SNAPSHOT: unsupported schemaVersion ${snapshot.schemaVersion}`)
   }
   const data: unknown = JSON.parse(JSON.stringify(snapshot.data))
   assertEngineState(data)
-  return new RoomEngineImpl(data, { rng: deps.rng, newId: deps.newId, timing: resolveTiming(deps.timing) })
+  normalizeState(data)
+  // A closed room has nothing to recover (it keeps answering ROOM_CLOSED).
+  const awaitingRecovery = data.phase !== 'ABORTED'
+  return new RoomEngineImpl(data, { rng: deps.rng, newId: deps.newId, timing: resolveTiming(deps.timing) }, awaitingRecovery)
 }

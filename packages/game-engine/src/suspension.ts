@@ -9,7 +9,7 @@
 import type { Ctx } from './context'
 import { setPhase, suspend } from './context'
 import { controllerReady, freezePlayingPhase } from './playback'
-import { currentAttempt, enterCountdown, enterPreparing, openBuzzPhase } from './round-flow'
+import { applyPendingAutoReply, currentAttempt, enterCountdown, enterPreparing, openBuzzPhase } from './round-flow'
 import { PLAYBACK_CRITICAL_PHASES, PLAYING_PHASES, isOneOf } from './transitions'
 
 export function pauseGame(ctx: Ctx, at: number): void {
@@ -17,8 +17,12 @@ export function pauseGame(ctx: Ctx, at: number): void {
   suspend(ctx, 'PAUSED', null, at)
 }
 
-/** Ends the overlay and restarts the frozen phase timer (`deadline = at + remaining`). */
+/**
+ * Ends the overlay and restarts the frozen phase timer (`deadline = at + remaining`). A reply to
+ * REQUEST_AUTO_TRACK that arrived while suspended is applied now instead.
+ */
 export function restoreSuspendedPhase(ctx: Ctx, at: number): void {
+  if (applyPendingAutoReply(ctx, at)) return
   const s = ctx.s
   const remaining = s.suspension?.remainingMs ?? null
   setPhase(ctx, s.phase, at, remaining == null ? null : at + remaining)

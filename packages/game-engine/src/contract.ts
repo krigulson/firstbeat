@@ -41,6 +41,10 @@ export type EngineCommand =
   | { type: 'PLAYER_UPDATE_PROFILE'; playerId: string; name: string; avatar: AvatarSpec }
   | { type: 'PLAYER_LATENCY'; playerId: string; latencyMs: number }
   | { type: 'SPECTATOR_CONNECTION'; spectatorId: string; connected: boolean }
+  /** Spectator session ended (left / revoked). Removes the record; a demo controller reverts to the host. */
+  | { type: 'SPECTATOR_LEAVE'; spectatorId: string }
+  /** Host removes a spectator device (e.g. an unknown TV). Emits PARTICIPANT_REMOVED (participantKind 'spectator'). */
+  | { type: 'KICK_SPECTATOR'; by: string; spectatorId: string }
   | { type: 'KICK'; by: string; playerId: string }
   | { type: 'TRANSFER_HOST'; by: string; playerId: string }
   // ── lobby / host controls ──
@@ -51,18 +55,40 @@ export type EngineCommand =
   | { type: 'START_GAME'; by: string }
   | { type: 'PAUSE'; by: string }
   | { type: 'RESUME'; by: string }
-  | { type: 'SKIP_ROUND'; by: string }
+  /**
+   * Host skip, or the server's reply to REQUEST_AUTO_TRACK when no track exists
+   * (`by: 'system'` — then `requestId` is REQUIRED and must match the pending request).
+   */
+  | { type: 'SKIP_ROUND'; by: string; requestId?: string }
   | { type: 'END_GAME'; by: string }
   | { type: 'PLAY_AGAIN'; by: string }
   | { type: 'RETURN_TO_LOBBY'; by: string }
   // ── round ──
   /** Server delivers DJ suggestions requested via REQUEST_SUGGESTIONS. */
-  | { type: 'SET_SUGGESTIONS'; roundNumber: number; tracks: Track[]; status: 'ready' | 'empty' | 'error' }
+  | {
+      type: 'SET_SUGGESTIONS'
+      roundNumber: number
+      /** Echo of REQUEST_SUGGESTIONS.requestId; replies for any other request are rejected as STALE. */
+      requestId?: string
+      tracks: Track[]
+      status: 'ready' | 'empty' | 'error'
+    }
   /**
    * DJ (or the server on the DJ's behalf) locks in a track. The server resolves the
    * candidate id / custom input into a full Track before dispatching.
    */
-  | { type: 'SELECT_TRACK'; by: string; roundNumber: number; track: Track }
+  | {
+      type: 'SELECT_TRACK'
+      by: string
+      roundNumber: number
+      track: Track
+      /**
+       * Present when the server answers REQUEST_AUTO_TRACK; must match the pending request
+       * (otherwise STALE). The engine must also accept and store such a reply while the room is
+       * PAUSED/RECOVERING and apply it on resume.
+       */
+      requestId?: string
+    }
   | { type: 'BUZZ'; playerId: string; windowId: string; buzzId: string }
   | { type: 'SUBMIT_ANSWER'; playerId: string; attemptId: string; answer: AnswerInput }
   | { type: 'REVIEW_DECISION'; by: string; reviewId: string; accept: boolean }
@@ -78,6 +104,11 @@ export type EngineCommand =
     }
   // ── recovery ──
   /** After restoring from a persisted snapshot (server restart). */
+  /**
+   * After restoring from a persisted snapshot (server restart). MUST be the first command after
+   * restoreRoomEngine(); the server must NOT call tick() before it. The engine discards or rebases
+   * every deadline that elapsed during the downtime (no fast-forwarding) and marks players offline.
+   */
   | { type: 'RECOVER_AFTER_RESTART' }
 
 /** Playback requests for the server's PlaybackCoordinator, which routes them to a provider. */
@@ -94,6 +125,9 @@ export type EngineEffect =
   /** Ask the server to load DJ suggestions for a round; answer with SET_SUGGESTIONS. */
   | {
       type: 'REQUEST_SUGGESTIONS'
+      /** Correlates the reply (SET_SUGGESTIONS.requestId). Unique per request. */
+      requestId: string
+      gameNumber: number
       roundNumber: number
       djId: string
       categoryIds: CategoryId[]
@@ -103,16 +137,36 @@ export type EngineEffect =
    * Ask the server to auto-select a track (DJ timed out and no cached suggestion was usable).
    * Server answers with SELECT_TRACK (by = djId) or SKIP_ROUND (by = 'system') if impossible.
    */
-  | { type: 'REQUEST_AUTO_TRACK'; roundNumber: number; djId: string; categoryIds: CategoryId[]; excludeTrackIds: string[] }
+  | {
+      type: 'REQUEST_AUTO_TRACK'
+      /** Correlates the reply (SELECT_TRACK.requestId or SKIP_ROUND.requestId). */
+      requestId: string
+      gameNumber: number
+      roundNumber: number
+      djId: string
+      categoryIds: CategoryId[]
+      excludeTrackIds: string[]
+    }
   /** Disconnect/notify a removed participant. */
-  | { type: 'PARTICIPANT_REMOVED'; playerId: string; reason: 'kicked' | 'left' }
+  | {
+      type: 'PARTICIPANT_REMOVED'
+      /** Participant id (a player id, or a spectator id when participantKind is 'spectator'). */
+      playerId: string
+      reason: 'kicked' | 'left'
+      participantKind?: 'player' | 'spectator'
+    }
   /** Persist results (best effort). */
   | { type: 'GAME_FINISHED'; results: GameResults }
   /** The room has no reason to exist anymore (everyone left). */
   | { type: 'ROOM_EMPTY' }
 
 export type EngineResult =
-  | { ok: true; effects: EngineEffect[] }
+  | {
+      ok: true
+      effects: EngineEffect[]
+      /** Command-specific outcome. BUZZ always sets `buzz` (also for idempotent duplicates). */
+      outcome?: { buzz?: { accepted: boolean; winnerId: string | null } }
+    }
   | { ok: false; error: { code: ErrorCode; message?: string } }
 
 export interface RoomEngineOptions {

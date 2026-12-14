@@ -109,7 +109,8 @@ export interface ReviewRecord {
   submitted: string
   expected: string
   decision: 'accepted' | 'rejected' | null
-  decidedBy: 'dj' | 'timeout' | 'dj_absent' | 'skipped' | null
+  /** `player_left`: the answering player left/was kicked while the review was pending (rejected). */
+  decidedBy: 'dj' | 'timeout' | 'dj_absent' | 'skipped' | 'player_left' | null
 }
 
 export type AttemptStatus = 'locked' | 'answering' | 'reviewing' | 'resolved'
@@ -149,6 +150,9 @@ export interface RoundCriterion {
 
 export type SuggestionsStatus = 'loading' | 'ready' | 'empty' | 'error'
 
+/** The server's answer to REQUEST_AUTO_TRACK, received while the room was suspended. */
+export type AutoTrackReply = { kind: 'track'; track: Track } | { kind: 'skip' }
+
 export interface RoundState {
   number: number
   djId: string
@@ -164,6 +168,12 @@ export interface RoundState {
   suggestionsStatus: SuggestionsStatus
   /** REQUEST_AUTO_TRACK was emitted; waiting for the server's SELECT_TRACK / SKIP_ROUND. */
   awaitingAutoTrack: boolean
+  /** requestId of the latest REQUEST_SUGGESTIONS for this round (SET_SUGGESTIONS must echo it). */
+  suggestionsRequestId: string | null
+  /** requestId of the pending REQUEST_AUTO_TRACK (SELECT_TRACK / system SKIP_ROUND must echo it). */
+  autoTrackRequestId: string | null
+  /** Reply to the pending REQUEST_AUTO_TRACK that arrived while suspended; applied on resume. */
+  pendingAutoReply: AutoTrackReply | null
   /** `disconnectedAt` of the DJ for which the DJ grace period was already handled. */
   djGraceHandledFor: number | null
   playback: RoundPlayback

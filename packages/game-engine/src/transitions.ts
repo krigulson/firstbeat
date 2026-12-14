@@ -121,6 +121,8 @@ export const COMMAND_PHASES: Readonly<Record<CommandType, readonly GamePhase[]>>
   PLAYER_UPDATE_PROFILE: ACTIVE,
   PLAYER_LATENCY: ACTIVE,
   SPECTATOR_CONNECTION: ACTIVE,
+  SPECTATOR_LEAVE: ACTIVE,
+  KICK_SPECTATOR: ACTIVE,
   KICK: ACTIVE,
   TRANSFER_HOST: ACTIVE,
   UPDATE_SETTINGS: ['LOBBY', 'GAME_COMPLETE'],
@@ -134,8 +136,11 @@ export const COMMAND_PHASES: Readonly<Record<CommandType, readonly GamePhase[]>>
   PLAY_AGAIN: ['GAME_COMPLETE'],
   RETURN_TO_LOBBY: ['GAME_COMPLETE'],
   SET_SUGGESTIONS: ['DJ_SELECTION', 'TRACK_SELECTION', 'PAUSED', 'RECOVERING'],
-  SELECT_TRACK: ['TRACK_SELECTION'],
-  // The buzzer itself decides LOCKED / CLOSED for round phases (late buzzes must learn the winner).
+  // While suspended only the server's reply to REQUEST_AUTO_TRACK (with requestId) is accepted:
+  // it is stored and applied on resume. The DJ's own pick needs a running TRACK_SELECTION.
+  SELECT_TRACK: ['TRACK_SELECTION', 'PAUSED', 'RECOVERING'],
+  // Late buzzes must learn the winner, so BUZZ is answered in every in-game phase; only an open
+  // window in an unsuspended LISTENING / STEAL reaches the buzzer's bookkeeping (buzz.ts).
   BUZZ: IN_GAME,
   SUBMIT_ANSWER: ['ANSWERING'],
   REVIEW_DECISION: ['ANSWER_VALIDATION'],

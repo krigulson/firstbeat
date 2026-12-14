@@ -144,7 +144,7 @@ describe('PAUSE / RESUME', () => {
 })
 
 describe('snapshot / restore and server restart', () => {
-  it('round-trips through JSON and continues identically', () => {
+  it('round-trips through JSON; a restored engine waits for RECOVER_AFTER_RESTART', () => {
     const a = new Harness({ seed: 9 })
     a.start()
     const track = a.toListening()
@@ -152,7 +152,6 @@ describe('snapshot / restore and server restart', () => {
     const snap = a.engine.snapshot()
     expect(snap.schemaVersion).toBe(SNAPSHOT_SCHEMA_VERSION)
     const json = JSON.stringify(snap)
-    // Both engines continue with the same id sequence.
     let counter = Number(a.newId().slice(3))
     const restored = restoreRoomEngine(JSON.parse(json) as typeof snap, {
       rng: () => 0.5,
@@ -161,15 +160,20 @@ describe('snapshot / restore and server restart', () => {
     })
     expect(restored.getPublicState(a.now)).toEqual(a.engine.getPublicState(a.now))
     expect(restored.version()).toBe(a.engine.version())
-    expect(restored.nextDeadline()).toBe(a.engine.nextDeadline())
     expect(restored.currentTrack()).toEqual(track)
     expect(JSON.stringify(restored.snapshot())).toBe(json)
+    // Until RECOVER_AFTER_RESTART: no deadlines, tick() is a no-op and other commands are refused.
+    expect(restored.nextDeadline()).toBeNull()
+    expect(restored.tick(a.now + 3_600_000)).toEqual([])
     const winner = a.nonDj()[0]!
     const windowId = a.round().buzzer.windowId!
-    const r1 = a.engine.handle({ type: 'BUZZ', playerId: winner, windowId, buzzId: 'same' }, a.now)
-    const r2 = restored.handle({ type: 'BUZZ', playerId: winner, windowId, buzzId: 'same' }, a.now)
-    expect(r2).toEqual(r1)
-    expect(restored.getPublicState(a.now)).toEqual(a.engine.getPublicState(a.now))
+    expect(restored.handle({ type: 'BUZZ', playerId: winner, windowId, buzzId: 'same' }, a.now)).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PHASE', message: 'RECOVERY_PENDING' },
+    })
+    expect(JSON.stringify(restored.snapshot())).toBe(json)
+    expect(restored.handle({ type: 'RECOVER_AFTER_RESTART' }, a.now).ok).toBe(true)
+    expect(restored.getPublicState(a.now)).toMatchObject({ phase: 'RECOVERING', recoveryReason: 'server_restart' })
   })
 
   it('rejects unknown schema versions and malformed data', () => {

@@ -14,16 +14,33 @@ scores or roles. The server feeds it authenticated commands plus `now`, and call
 **Server contract notes.**
 - `handle()` never processes deadlines. Time-sensitive checks are evaluated against `now` instead
   (a buzz at/after `closesAt` is too late; an answer after the answering deadline is `STALE`), and
-  the phase moves on when the server calls `tick(now)`. Runtimes should call `tick(now)` whenever
-  `nextDeadline() <= now`, including right before handling a command.
+  the phase moves on when the server calls `tick(now)`. Runtimes call `tick(now)` when the timer for
+  `nextDeadline()` fires; right before handling a command they pre-tick only deadlines **strictly
+  before** `now` (`nextDeadline() < now`).
+- **Deadline boundary (Decision).** A deadline at `T` is processed by `tick(T)` (`<= now`). Commands
+  at exactly `T`: `SUBMIT_ANSWER` is still accepted (the check is `now > deadline` → `STALE`), a
+  `BUZZ` is too late (windows are half-open `[opensAt, closesAt)`). The strict pre-tick above keeps
+  an on-time answer from being replaced by the empty timeout submission.
 - `nextDeadline()` may return a time in the past (e.g. a grace period that became actionable when a
   player reconnected): schedule the timer for "now".
 - `tick(now)` processes every due deadline **at its own scheduled time**, cascading through phases,
-  so a late tick yields exactly the same timeline as an on-time one.
-- Atomicity: `handle()` / `tick()` work on a copy of the state and commit only on success. A
-  rejected command never changes state or the version; an unexpected internal failure returns
-  `INTERNAL` and also leaves the state untouched. The version bumps only when the committed state
-  actually changed (no-ops such as a duplicate buzz or an unchanged latency do not bump it).
+  so a late tick yields exactly the same timeline as an on-time one — **but never earlier than the
+  start of the current phase / suspension** (a grace deadline computed from an earlier disconnect is
+  processed at the phase or resume start at the earliest, so it can never start a back-dated cascade).
+- Atomicity: state-changing `handle()` / `tick()` calls work on a draft copy and commit only on
+  success. A rejected command never changes observable state or the version; an unexpected internal
+  failure returns `{ code: 'INTERNAL' }` (no message — internals are never exposed; the server logs
+  the code) and leaves the state untouched. The version bumps on every committed change; commands
+  that turn out to change nothing (duplicate buzz, unchanged latency / connection flag / provider
+  status / controller, superseded playback report, unknown `SPECTATOR_LEAVE`, `tick()` with nothing
+  due) do not bump it.
+- Cost (security): no call serializes or compares the whole state. `BUZZ`, the only high-rate client
+  command, is decided read-only on the committed state; only a winning buzz copies the state, and a
+  refused press at most swaps the buzzer's bounded bookkeeping (§5). `tick()` copies the state only
+  when a deadline is due.
+- Successful `BUZZ` results carry `outcome.buzz = { accepted: true, winnerId }` (also for the
+  idempotent retry of a winning buzz). Refused buzzes are errors (§3); `BUZZER_LOCKED` carries the
+  winner of the referenced window as message `winner:<playerId>`.
 
 ## 1. Phases
 
@@ -99,37 +116,55 @@ allowed phases (`COMMAND_PHASES`) return `INVALID_PHASE`.
 `ABORTED` rooms reject every command with `ROOM_CLOSED`. Otherwise each command is checked, in order, for:
 
 1. **Membership** – `by` / `playerId` exists in the room (else `PLAYER_NOT_FOUND`).
-2. **Permission** – host-only commands (`UPDATE_SETTINGS`, `KICK`, `TRANSFER_HOST`, `SET_PLAYBACK_CONTROLLER`,
-   `START_GAME`, `PAUSE`, `RESUME`, `SKIP_ROUND`, `END_GAME`, `PLAY_AGAIN`, `RETURN_TO_LOBBY`) → `NOT_HOST`;
+2. **Permission** – host-only commands (`UPDATE_SETTINGS`, `KICK`, `KICK_SPECTATOR`, `TRANSFER_HOST`,
+   `SET_PLAYBACK_CONTROLLER`, `START_GAME`, `PAUSE`, `RESUME`, `SKIP_ROUND`, `END_GAME`, `PLAY_AGAIN`,
+   `RETURN_TO_LOBBY`) → `NOT_HOST`;
    DJ-only (`SELECT_TRACK`, `REVIEW_DECISION`) → `NOT_DJ`; `PLAYBACK_REPORT` only from the current
    controller → `NOT_PLAYBACK_CONTROLLER`.
 3. **Round** – `roundNumber` must equal the current round (else `STALE`).
 4. **Phase** – command valid in the current phase (else `INVALID_PHASE`).
 5. **Eligibility** – e.g. buzzing (see §5) → `NOT_ELIGIBLE`.
-6. **Idempotency / duplicates** – `buzzId`, `attemptId`, `commandId`, `reviewId` already processed →
-   `DUPLICATE` (no state change). Re-sending the same accepted buzz returns the same outcome.
+6. **Idempotency / duplicates** – `commandId`, `reviewId` already processed → `DUPLICATE`; an
+   `attemptId` already submitted → `ALREADY_SUBMITTED` (the code the protocol / web client expect).
+   No state change. Re-sending the same buzz returns the same outcome.
 
 A rejected command never changes state or bumps the version.
 
 **Decisions / refinements.**
 - For `BUZZ` and `SUBMIT_ANSWER`, an already processed `buzzId` / `attemptId` is recognised right after
   the membership check, so retries get the same answer even after the phase moved on: the winner's
-  re-sent buzz returns `ok` (no effects), a losing buzz returns its original error, a re-submitted
-  answer returns `DUPLICATE`.
-- Rejected buzzes are still recorded in the buzzer's idempotency/rate-limit ledger (not observable,
-  no version bump).
+  re-sent buzz returns `ok` (no effects, same `outcome.buzz`), a losing buzz returns its original
+  error, a re-submitted answer returns `ALREADY_SUBMITTED`.
+- Only presses for the **open window of an unsuspended LISTENING / STEAL** reach the buzzer's
+  bookkeeping (bounded idempotency ledger + rate limit; not observable, no version bump). Every other
+  press (PAUSED, RECOVERING, BUZZ_LOCKED, ANSWERING, …, stale windows outside a live window) is
+  answered read-only from the window history and records nothing.
+- **Request correlation (server replies).** `REQUEST_SUGGESTIONS` / `REQUEST_AUTO_TRACK` carry a
+  unique `requestId` and the `gameNumber` (round numbers restart every game). `SET_SUGGESTIONS` with a
+  `requestId` other than the round's latest suggestions request → `STALE` (without one, only the round
+  number is checked). `SELECT_TRACK` with a `requestId` is the reply to `REQUEST_AUTO_TRACK` and must
+  match the pending request, else `STALE` — this covers replies for an earlier round or an earlier
+  game and a second reply to an already answered request. `SKIP_ROUND` with `by: 'system'` REQUIRES
+  the matching `requestId` (else `STALE`). A `SELECT_TRACK` without `requestId` is the DJ's own pick.
+- `SPECTATOR_LEAVE` of a player id → `INVALID_PAYLOAD`; of an unknown spectator → no-op (`ok`).
+  `KICK_SPECTATOR` of an unknown spectator → `PLAYER_NOT_FOUND`.
+- A restored engine refuses every command except `RECOVER_AFTER_RESTART` with `INVALID_PHASE`
+  (message `RECOVERY_PENDING`) until that command ran (§8).
 - `START_GAME` during a game → `GAME_IN_PROGRESS`. Start blockers map to errors: `NOT_ENOUGH_PLAYERS`
   → `NOT_ENOUGH_PLAYERS`; `PLAYBACK_CONTROLLER_MISSING` / `PLAYBACK_NOT_READY` / `PROVIDER_UNAVAILABLE`
   → `PROVIDER_UNAVAILABLE` (message = blocker). `PLAY_AGAIN` uses the same checks.
 - `SKIP_ROUND` with `by: 'system'` (the server's answer to `REQUEST_AUTO_TRACK`) is accepted only while
-  an automatic track is awaited; otherwise `STALE` (protects against a late skip hitting the next round).
+  that automatic track is awaited and with its `requestId`; otherwise `STALE` (protects against a late
+  skip hitting the next round or game).
 - `KICK` of yourself → `INVALID_PAYLOAD`; `TRANSFER_HOST` to a disconnected player → `NOT_ELIGIBLE`
   (to yourself: no-op); `PLAYER_JOIN` with an existing id → `DUPLICATE`, beyond `MAX_PLAYERS_PER_ROOM`
   → `ROOM_FULL`; `SELECT_TRACK` of a track for which no enabled criterion can be scored (only `year`
   enabled and the year unknown) → `TRACK_NOT_AVAILABLE`.
 - Buzzer outcomes map to errors as: locked → `BUZZER_LOCKED` (message `winner:<playerId>`; the winner is
-  also `round.activeBuzz.playerId` in the public state); no window / stale window / closed / too early /
-  too late → `BUZZER_CLOSED` (message = reason); ineligible → `NOT_ELIGIBLE`; spam → `RATE_LIMITED`.
+  also `round.activeBuzz.playerId` in the public state); a stale window that **was won** →
+  `BUZZER_LOCKED` with that window's winner (a late press learns who won the window it referenced); no
+  window / stale window without a winner / closed / too early / too late → `BUZZER_CLOSED` (message =
+  reason); ineligible → `NOT_ELIGIBLE`; spam → `RATE_LIMITED`.
 
 ## 4. Round lifecycle details
 
@@ -144,15 +179,16 @@ The **first DJ is chosen uniformly at random** among connected players.
 connected"; manual mode is always ready (any connected DJ can play).
 
 ### 4.2 DJ_SELECTION
-Assigns `round.djId`, emits `dj_assigned`, emits `REQUEST_SUGGESTIONS` (categories + played track ids
-of this game) so suggestions are ready when TRACK_SELECTION starts. `previousRanks` is captured here.
-If the DJ chosen at the previous reveal is no longer connected (or left), the next connected player
-in seat order after them takes the round.
+Assigns `round.djId`, emits `dj_assigned`, emits `REQUEST_SUGGESTIONS` (`requestId`, `gameNumber`,
+categories + played track ids of this game) so suggestions are ready when TRACK_SELECTION starts.
+`previousRanks` is captured here. If the DJ chosen at the previous reveal is no longer connected (or
+left), the next connected player in seat order after them takes the round — **skipping the previous
+round's DJ** unless nobody else is connected (no two turns in a row, §6).
 
 ### 4.3 TRACK_SELECTION
 - `SET_SUGGESTIONS` stores server-side `Track[]` (already played tracks and duplicates are dropped); the
   DJ's private state gets `TrackCandidate[]`. Accepted in DJ_SELECTION/TRACK_SELECTION (also while
-  paused) until a track is locked.
+  paused) until a track is locked, for the latest `REQUEST_SUGGESTIONS` only (`requestId`, §3).
 - `SELECT_TRACK` (DJ): the track must not be in the played list (`TRACK_ALREADY_PLAYED`).
   The engine picks the clip with `selectClipWindow` (music-intelligence) using the track duration,
   `clipDurationSec`, `randomClipStart`, the injected rng and the clip starts already used for that
@@ -164,8 +200,19 @@ in seat order after them takes the round.
   `preparePlaybackTimeoutMs`; if neither a track nor usable suggestions arrive, the round is abandoned
   (next round; it still counts towards `rounds`, so an empty catalog cannot loop forever). A track
   selected while waiting is marked `autoSelected`; suggestions arriving while waiting are auto-picked.
+  `REQUEST_AUTO_TRACK` carries `requestId` + `gameNumber`; the reply (`SELECT_TRACK` / system
+  `SKIP_ROUND`) must echo the `requestId` (§3).
+  **Decision (replies while suspended):** a matching reply that arrives while the room is PAUSED /
+  RECOVERING is accepted and stored (the overlay stays; a second reply is `STALE`). It is applied when
+  the suspension ends (RESUME): the track is locked (→ PREPARING_PLAYBACK) or the round is abandoned.
+  A DJ replacement or skip in the meantime discards it.
 - If the DJ is **disconnected** for `djDisconnectGraceMs` during TRACK_SELECTION, auto-select early
   (demo/spotify).
+  **Decision (grace accounting):** the DJ grace counts only active, unsuspended time of the current
+  segment: it starts at `max(dj.disconnectedAt, start of TRACK_SELECTION or of its last resume)`
+  (`RECOVERING (dj_lost)`: `max(disconnectedAt, entry into RECOVERING)`; a host RESUME retry that lands
+  in `dj_lost` again restarts it). Time PAUSED / RECOVERING never counts, so a resume never runs a
+  back-dated DJ replacement / auto-pick / abandon cascade.
 - Manual playback mode requires the DJ to operate playback: if the DJ stays disconnected for
   `djDisconnectGraceMs`, the DJ is replaced (next connected player in seat order) and TRACK_SELECTION
   restarts with a fresh timer (same round number). If nobody can take over, the normal deadline
@@ -195,6 +242,10 @@ The controller must report `playing` within `playbackStartTimeoutMs`, otherwise 
 **Decision:** the start timeout is measured from the scheduled start (`atServerTime +
 playbackStartTimeoutMs`), is enforced only in LISTENING, and not in manual mode (a human operator's
 report is advisory). An `error` report for the play command in COUNTDOWN/LISTENING → `RECOVERING`.
+**Decision (unheard time):** whenever LISTENING / STEAL is frozen (start timeout, play error,
+controller lost, pause) while the controller has **not confirmed** the current play/resume command
+with `playing` (demo/spotify), nothing counts as heard: the clip resumes from the anchor's
+`fromClipMs`, the whole window segment is kept and reaction times exclude it.
 
 The **buzzer never opens before LISTENING begins and the prepare `ready` report was received**.
 
@@ -209,8 +260,9 @@ criteria still `open` that they may answer (excluding criteria they already answ
 paused time excluded). It feeds the speed bonus (first buzz of the round only) and statistics.
 
 ### 4.7 ANSWERING → ANSWER_VALIDATION
-`SUBMIT_ANSWER` (only the answering player, matching `attemptId`, once) or the deadline (treated as an
-empty submission). Fields for criteria not offered are ignored (and dropped from the stored answer).
+`SUBMIT_ANSWER` (only the answering player, matching `attemptId`, once; accepted up to and including
+the deadline millisecond — see the boundary note at the top) or the deadline (treated as an empty
+submission). Fields for criteria not offered are ignored (and dropped from the stored answer).
 Evaluation uses `evaluateAnswer` (answer-engine):
 - `correct` → correct; `incorrect` → incorrect; empty → not_attempted.
 - `close`: `validationMode = automatic` → incorrect. `dj_review` → a `PendingReview` is created for the
@@ -219,7 +271,10 @@ Evaluation uses `evaluateAnswer` (answer-engine):
   (also when the DJ disconnects during the review).
 Then `computeAward` (scoring-engine) produces points; criteria judged correct become `awarded` to the
 player (never re-awarded); the score is updated with `applyScoreDelta` (never below 0). Emit
-`answer_result`. The result is shown for `answerResultMs`, then the next phase is chosen per §2.
+`answer_result`. **Nothing is ever awarded to a player who is no longer in the room**: if the
+answering player leaves / is kicked while the DJ review is pending, the pending reviews are closed as
+rejected (`decidedBy: player_left`), the attempt resolves with 0 points and no awarded criteria, and
+the criteria stay open for steals. The result is shown for `answerResultMs`, then the next phase is chosen per §2.
 
 **Decision:** an attempt's `points` (public attempt result, `answer_result`, reveal) is the net total
 `criterionPoints + speedBonus − penalty`; `speedBonus` and `penalty` are shown separately as breakdown.
@@ -248,7 +303,7 @@ at the start of the round). Unfinished attempts of a skipped round are discarded
   engine closes the window on `tick` at `closesAt`.
 - The **first eligible buzz processed** for an open window wins (server receive order; single-threaded,
   so atomic). Every later buzz in that window gets `{ accepted: false, winnerId }` (`BUZZER_LOCKED`).
-- Duplicate `buzzId` → same outcome as the first time (idempotent), no state change.
+- Duplicate `buzzId` (for the same window) → same outcome as the first time (idempotent), no state change.
 - The DJ can never buzz (`NOT_ELIGIBLE`). Disconnected players cannot buzz.
 - Per-player spam protection: more than `RATE_LIMITS.buzzPerSecond` buzz attempts per second are
   rejected with `RATE_LIMITED` before arbitration (also enforced at the socket layer).
@@ -262,13 +317,24 @@ between players are real and are not compensated; we expose latency so players c
 current window — used again for steal windows with a new eligible set; window ids must be unique),
 `closeWindow(state, now)`, `closeExpiredWindow(state, now)`, `isWindowOpen(state, now)`,
 `canPlayerBuzz(state, playerId, now)`, `findOutcome(state, playerId, buzzId)` and
-`pressBuzzer(state, { playerId, windowId, buzzId }, now, config?) → { state, outcome, duplicate }`.
+`findOutcome(state, playerId, buzzId, windowId?)`, `windowWinner(state, windowId)`,
+`evaluatePress(state, press, now)` (read-only arbitration: nothing recorded, no rate-limit accounting)
+and `pressBuzzer(state, { playerId, windowId, buzzId }, now, config?) → { state, outcome, duplicate }`.
 Check order: duplicate → rate limit → window exists → current id → locked → closed → too early → too
 late → eligible → accept. Outcomes: `{ accepted: true, winnerId, reactionMs, … }` or
 `{ accepted: false, reason, winnerId }` with reasons `NO_WINDOW | STALE_WINDOW | LOCKED | CLOSED |
-TOO_EARLY | TOO_LATE | NOT_ELIGIBLE | RATE_LIMITED`. The idempotency ledger is keyed by
-`(playerId, buzzId)`; rate-limited presses are not recorded (a retry may succeed later) and duplicates do
-not consume the budget. The rate limit counts processed presses in a rolling `rateWindowMs` (1 s).
+TOO_EARLY | TOO_LATE | NOT_ELIGIBLE | RATE_LIMITED` (`STALE_WINDOW` carries the referenced window's
+winner if it had one). Rate-limited presses are not recorded (a retry may succeed later) and duplicates
+do not consume the budget. The rate limit counts processed presses in a rolling `rateWindowMs` (1 s),
+including presses for stale windows.
+
+**Bounded bookkeeping (security).** The idempotency ledger holds outcomes **for the current window
+only** (`(playerId, buzzId)` → outcome, at most `LEDGER_LIMIT_PER_PLAYER` = 8 per player, oldest
+evicted) and is cleared when a window opens; presses for any other window are never recorded.
+Winners of the last `WINDOW_HISTORY_LIMIT` (32) windows are kept separately so a winner's retry stays
+idempotent; `windowIds` (the reuse guard) is capped the same way. Re-arbitrating an evicted press gives
+the same answer (eligibility is fixed per window, a locked window stays locked), so eviction is
+invisible to clients. Junk presses therefore cannot grow the room state.
 
 **Decision (eligible set):** window #1 includes every non-DJ player in the room when it opens
 (connection is checked at buzz time, so a briefly disconnected player can buzz after reconnecting);
@@ -278,7 +344,8 @@ connected ones. A resumed window (after pause/recovery) keeps its original eligi
 ## 6. DJ rotation (computed at TRACK_REVEAL)
 
 Candidates: connected players. The current DJ may be chosen again only if they're the only candidate
-(e.g. 2-player game: the other player is always preferred).
+(e.g. 2-player game: the other player is always preferred). The same holds for the fallback when the
+chosen DJ is gone at the next DJ_SELECTION (§4.2).
 
 | Rule | Next DJ |
 |---|---|
@@ -298,8 +365,10 @@ If the chosen player disconnects before the next round's TRACK_SELECTION ends, s
   leaving host is replaced immediately (lowest-seat connected player). If they were DJ mid-round, the
   round skips (`TRACK_REVEAL`, endReason `skipped`) — **Decision:** if no track was locked yet, another
   DJ (next connected seat) takes over the same round and TRACK_SELECTION restarts instead; if they were
-  answering, their attempt is submitted empty; if they were the playback controller in demo mode, the
-  controller reverts to the host. **Decision:** a skip caused by the DJ leaving or an empty submission
+  answering, their attempt is submitted empty; if their answer was awaiting a DJ review, the reviews
+  are closed and nothing is awarded to them (§4.7); if they were the playback controller in demo
+  mode, the controller reverts to the host. The `PARTICIPANT_REMOVED` effect carries
+  `participantKind: 'player'`. **Decision:** a skip caused by the DJ leaving or an empty submission
   caused by the answering player leaving ends a `PAUSED` overlay (the round moves on); a DJ replacement
   before a track is locked keeps the overlay.
 - **Decision (demo controller):** the demo controller follows the host unless the host designated
@@ -316,9 +385,16 @@ If the chosen player disconnects before the next round's TRACK_SELECTION ends, s
   re-prepared in the background so the steal can resume audio.
 - Players may join mid-game (score 0). They can buzz from the next buzz window.
 - Spectators are tracked via `SPECTATOR_CONNECTION` (`spectatorCount` = connected spectators, limited
-  to `MAX_SPECTATORS_PER_ROOM` connected; the public `spectators` list holds every known spectator id
-  with its connection flag, so the host can pick one as the demo device). A spectator may be the demo controller; its display name in
-  `playbackSetup.controller` is `''` (clients label it).
+  to `MAX_SPECTATORS_PER_ROOM` connected; the public `spectators` list holds the connected spectators,
+  the designated demo controller and at most `MAX_DISCONNECTED_SPECTATORS` (4) most recently
+  disconnected ones — older disconnected records are pruned so connect/leave cycles cannot accumulate
+  records). A spectator may be the demo controller; its display name in `playbackSetup.controller` is
+  `''` (clients label it).
+- `SPECTATOR_LEAVE` (spectator session ended / revoked) removes the record; `KICK_SPECTATOR` (host)
+  does the same. Both emit `PARTICIPANT_REMOVED` with `participantKind: 'spectator'` (reason `left` /
+  `kicked`). If the spectator was the demo controller, the controller reverts to the host and the
+  §7 controller-change rules apply (mid-clip: freeze and re-prepare on the host; during a playback
+  fault: retry on the host; in answer phases: background re-prepare).
 - When everyone has left → `ABORTED` + `ROOM_EMPTY` (+ `game_aborted` event).
 
 ## 8. PAUSED / RECOVERING / restart recovery
@@ -335,15 +411,29 @@ If the chosen player disconnects before the next round's TRACK_SELECTION ends, s
 - `RECOVERING` is entered automatically on faults (§4.4, §4.5, §7). It resolves automatically when the
   fault clears, or by host `RESUME` (retry: re-prepare) / `SKIP_ROUND` (endReason `playback_failed` for
   playback faults). If the controller is still unreachable, RESUME lands in RECOVERING again.
-- `RECOVER_AFTER_RESTART` (server restored a persisted snapshot): every participant is marked
-  disconnected. If a round was in progress it is restarted from TRACK_SELECTION with the same DJ and
-  round number (points already awarded are kept, the interrupted track is excluded, fresh suggestions
-  are requested); the room sits in `RECOVERING` (`server_restart`) until the host sends `RESUME`.
+- `RECOVER_AFTER_RESTART` (server restored a persisted snapshot) **must be the first command** after
+  `restoreRoomEngine()`. Until it ran, the restored engine is "awaiting recovery": `tick()` is a no-op,
+  `nextDeadline()` is `null` and every other command is refused (`INVALID_PHASE`, message
+  `RECOVERY_PENDING`) — so neither a stray tick nor a connection command can fast-forward through the
+  downtime or resolve the interrupted round (e.g. auto-reject a pending DJ review) as a side effect.
+  The command itself:
+  - marks every participant disconnected as of `now`, directly (no disconnect side effects);
+  - neutralizes every deadline that elapsed during the downtime: the round timer is frozen and
+    re-armed in full, grace periods count from `now` (and the DJ grace only from the RESUME, §4.3),
+    play-start / answer / review deadlines belong to the discarded round;
+  - restarts a round in progress (before its reveal) from TRACK_SELECTION with the same DJ and round
+    number (points already awarded are kept, the interrupted track is excluded, pending reviews and
+    unfinished attempts are discarded, fresh suggestions are requested with a new `requestId` — replies
+    to requests from before the restart are `STALE`); the room sits in `RECOVERING` (`server_restart`)
+    until the host sends `RESUME`.
   **Decision:** a round already at TRACK_REVEAL / ROUND_COMPLETE continues with that phase's full timer
   after RESUME; in LOBBY / GAME_COMPLETE only the connection flags change. Attempts of the interrupted
-  round are dropped from the statistics (their points stay in the scores).
+  round are dropped from the statistics (their points stay in the scores). A restored `ABORTED` room is
+  not gated (it answers `ROOM_CLOSED`).
 - Snapshots (`snapshot()` / `restoreRoomEngine`) are plain JSON with `schemaVersion: 1`; restore rejects
-  other versions and malformed data.
+  other versions and malformed data. Fields added later (request ids, the stored auto-track reply, the
+  bounded buzzer ledger / winner history) are filled with defaults on restore; an old-format buzzer
+  ledger is dropped (bookkeeping only).
 
 ## 9. Privacy invariants (tested)
 

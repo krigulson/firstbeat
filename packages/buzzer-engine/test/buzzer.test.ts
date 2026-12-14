@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { RATE_LIMITS, createSeededRng, shuffle } from '@firstbeat/shared'
 import {
   DEFAULT_BUZZER_CONFIG,
+  LEDGER_LIMIT_PER_PLAYER,
+  WINDOW_HISTORY_LIMIT,
   canPlayerBuzz,
   closeExpiredWindow,
   closeWindow,
   createBuzzerState,
+  evaluatePress,
   findOutcome,
   isWindowOpen,
   openWindow,
@@ -257,5 +260,80 @@ describe('simultaneous buzz arbitration (concurrency simulation)', () => {
       for (const p of presses) state = pressBuzzer(state, { ...p, windowId: 'w' }, 150).state
       expect(state.window?.winner?.playerId).toBe(firstEligible)
     }
+  })
+})
+
+describe('bounded bookkeeping (regression: unbounded idempotency ledger)', () => {
+  it('never records presses for a window other than the current one (they still count towards the rate limit)', () => {
+    let s = openState(PLAYERS, 0, 1_000_000)
+    for (let i = 0; i < 1_000; i++) {
+      const r = pressBuzzer(s, { playerId: 'p1', windowId: `junk-${i}`, buzzId: `junk-buzz-${i}-${'x'.repeat(40)}` }, i * 1_000)
+      expect(r.outcome).toMatchObject({ accepted: false, reason: 'STALE_WINDOW' })
+      s = r.state
+    }
+    expect(s.ledger).toEqual({})
+    expect(findOutcome(s, 'p1', 'junk-buzz-0')).toBeNull()
+    // Stale presses still consume the per-player budget.
+    for (let i = 0; i < RATE_LIMITS.buzzPerSecond; i++) {
+      s = pressBuzzer(s, { playerId: 'p2', windowId: 'stale', buzzId: `s${i}` }, 2_000_000).state
+    }
+    expect(pressBuzzer(s, { playerId: 'p2', windowId: 'w1', buzzId: 'real' }, 2_000_000).outcome).toMatchObject({
+      reason: 'RATE_LIMITED',
+    })
+  })
+
+  it('keeps at most LEDGER_LIMIT_PER_PLAYER outcomes per player for the current window', () => {
+    let s = openState(['p2'], 0, 10_000_000)
+    for (let i = 0; i < 5_000; i++) {
+      // Spaced out so the rate limit never triggers: every press is processed and recorded.
+      const r = pressBuzzer(s, { playerId: 'p1', windowId: 'w1', buzzId: `b-${i}-${'y'.repeat(60)}` }, i * 1_000)
+      expect(r.outcome).toMatchObject({ reason: 'NOT_ELIGIBLE' })
+      s = r.state
+    }
+    expect(s.ledger.p1).toHaveLength(LEDGER_LIMIT_PER_PLAYER)
+    expect(JSON.stringify(s).length).toBeLessThan(4_000)
+    // The most recent outcomes are still idempotent.
+    const last = `b-4999-${'y'.repeat(60)}`
+    expect(pressBuzzer(s, { playerId: 'p1', windowId: 'w1', buzzId: last }, 6_000_000)).toMatchObject({ duplicate: true })
+  })
+
+  it('a new window clears the ledger but the winner stays idempotent; window id history is capped', () => {
+    const won = pressBuzzer(openState(), { playerId: 'p1', windowId: 'w1', buzzId: 'win' }, 2_000)
+    const lost = pressBuzzer(won.state, { playerId: 'p2', windowId: 'w1', buzzId: 'lose' }, 2_100)
+    expect(lost.state.ledger.p2).toHaveLength(1)
+    let s = openWindow(lost.state, { id: 'w2', eligiblePlayerIds: PLAYERS, opensAt: 3_000, closesAt: 4_000 })
+    expect(s.ledger).toEqual({})
+    expect(findOutcome(s, 'p1', 'win')).toMatchObject({ accepted: true, windowId: 'w1', winnerId: 'p1' })
+    expect(findOutcome(s, 'p1', 'win', 'w2')).toBeNull()
+    for (let i = 3; i < 200; i++) {
+      s = openWindow(s, { id: `w${i}`, eligiblePlayerIds: PLAYERS, opensAt: i * 10_000, closesAt: i * 10_000 + 1 })
+    }
+    expect(s.windowIds.length).toBeLessThanOrEqual(WINDOW_HISTORY_LIMIT)
+    expect(s.winners.length).toBeLessThanOrEqual(WINDOW_HISTORY_LIMIT)
+  })
+
+  it('a press for an older window that was won reports that window winner', () => {
+    const won = pressBuzzer(openState(), { playerId: 'p1', windowId: 'w1', buzzId: 'a' }, 2_000)
+    const steal = openWindow(won.state, { id: 'w2', eligiblePlayerIds: ['p2'], opensAt: 5_000, closesAt: 9_000 })
+    expect(pressBuzzer(steal, { playerId: 'p3', windowId: 'w1', buzzId: 'late' }, 6_000).outcome).toEqual({
+      accepted: false,
+      windowId: 'w1',
+      reason: 'STALE_WINDOW',
+      winnerId: 'p1',
+    })
+    expect(pressBuzzer(steal, { playerId: 'p3', windowId: 'nope', buzzId: 'x' }, 6_000).outcome).toMatchObject({
+      reason: 'STALE_WINDOW',
+      winnerId: null,
+    })
+  })
+
+  it('evaluatePress arbitrates read-only (no ledger, no rate-limit accounting)', () => {
+    const s = openState()
+    const frozen = JSON.stringify(s)
+    for (let i = 0; i < 100; i++) {
+      expect(evaluatePress(s, { playerId: 'p1', windowId: 'w1', buzzId: `e${i}` }, 2_000)).toMatchObject({ accepted: true })
+    }
+    expect(evaluatePress(s, { playerId: 'dj', windowId: 'w1', buzzId: 'd' }, 2_000)).toMatchObject({ reason: 'NOT_ELIGIBLE' })
+    expect(JSON.stringify(s)).toBe(frozen)
   })
 })

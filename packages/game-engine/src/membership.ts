@@ -4,6 +4,7 @@
  */
 import type { Ctx } from './context'
 import { emit, emitEvent } from './context'
+import type { EngineState } from './model'
 import { roundRobinAfter } from './dj-rotation'
 import { controllerConnected, controllerKey, freezePlayingPhase, issuePrepare } from './playback'
 import { findPlayer, hostCandidate, playersBySeat, setHost } from './players'
@@ -23,6 +24,12 @@ import { PLAYBACK_CRITICAL_PHASES, isOneOf, isRoundPhase } from './transitions'
 
 /** Phases between the buzz and the end of validation, where a background re-prepare is useful. */
 const ANSWER_PHASES = ['BUZZ_LOCKED', 'ANSWERING', 'ANSWER_VALIDATION'] as const
+
+/**
+ * Disconnected spectator records kept for the host's device picker (besides the designated demo
+ * controller, which is never pruned). Older disconnected records are dropped.
+ */
+export const MAX_DISCONNECTED_SPECTATORS = 4
 
 /** True while a round with a selected, not yet revealed track is in progress. */
 function trackInPlay(ctx: Ctx): boolean {
@@ -124,11 +131,12 @@ export function removePlayer(ctx: Ctx, playerId: string, reason: 'left' | 'kicke
   const inRound = !!round && isRoundPhase(s.phase)
   const wasDj = inRound && round.djId === playerId
   const attempt = round ? currentAttempt(round) : null
-  const wasAnswering =
-    inRound && !!attempt && attempt.playerId === playerId && (attempt.status === 'locked' || attempt.status === 'answering')
+  const ownAttempt = inRound && !!attempt && attempt.playerId === playerId
+  const wasAnswering = ownAttempt && (attempt.status === 'locked' || attempt.status === 'answering')
+  const wasReviewing = ownAttempt && attempt.status === 'reviewing'
 
   s.players = s.players.filter((p) => p.id !== playerId)
-  emit(ctx, { type: 'PARTICIPANT_REMOVED', playerId, reason })
+  emit(ctx, { type: 'PARTICIPANT_REMOVED', playerId, reason, participantKind: 'player' })
   emitEvent(ctx, { type: 'player_left', playerId, reason })
   if (s.players.length === 0) {
     abortRoom(ctx, at)
@@ -144,7 +152,34 @@ export function removePlayer(ctx: Ctx, playerId: string, reason: 'left' | 'kicke
   }
   // Their attempt is submitted empty (the round goes on without them).
   if (wasAnswering) submitAttempt(ctx, {}, at)
+  // Pending DJ reviews of their answer are closed (rejected); nothing is awarded to a non-member,
+  // so the criteria stay open for steals.
+  if (wasReviewing) rejectPendingReviews(ctx, 'player_left', at)
   if (controllerKey(s) !== keyBefore) onControllerChanged(ctx, at)
+}
+
+/** SPECTATOR_LEAVE / KICK_SPECTATOR: removes the record; a demo controller reverts to the host. */
+export function removeSpectator(ctx: Ctx, spectatorId: string, reason: 'left' | 'kicked', at: number): void {
+  const s = ctx.s
+  const keyBefore = controllerKey(s)
+  s.spectators = s.spectators.filter((sp) => sp.id !== spectatorId)
+  if (s.playbackControllerId === spectatorId) s.playbackControllerId = null
+  emit(ctx, { type: 'PARTICIPANT_REMOVED', playerId: spectatorId, reason, participantKind: 'spectator' })
+  if (controllerKey(s) !== keyBefore) onControllerChanged(ctx, at)
+}
+
+/**
+ * Keeps every connected spectator, the designated demo controller and the
+ * MAX_DISCONNECTED_SPECTATORS most recently disconnected ones (list order is preserved).
+ */
+export function pruneSpectators(s: EngineState): void {
+  const disconnected = s.spectators
+    .map((sp, index) => ({ sp, index }))
+    .filter(({ sp }) => !sp.connected && sp.id !== s.playbackControllerId)
+  if (disconnected.length <= MAX_DISCONNECTED_SPECTATORS) return
+  disconnected.sort((a, b) => (b.sp.disconnectedAt ?? 0) - (a.sp.disconnectedAt ?? 0) || b.index - a.index)
+  const drop = new Set(disconnected.slice(MAX_DISCONNECTED_SPECTATORS).map(({ sp }) => sp.id))
+  s.spectators = s.spectators.filter((sp) => !drop.has(sp.id))
 }
 
 /** Host disconnected for hostDisconnectGraceMs → lowest-seat connected player becomes host. */

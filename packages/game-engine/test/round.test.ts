@@ -94,10 +94,12 @@ describe('DJ selection and track selection', () => {
     h2.advance(TIMINGS.preparePlaybackTimeoutMs)
     expect(h2.phase()).toBe('DJ_SELECTION')
     expect(h2.round().number).toBe(2)
-    // SKIP_ROUND by 'system' is accepted only while an automatic track is awaited.
+    // SKIP_ROUND by 'system' is accepted only as the answer to the pending REQUEST_AUTO_TRACK.
     h2.toTrackSelection([])
     h2.advance(h2.settings.trackSelectionTimeSec * 1000)
-    h2.ok({ type: 'SKIP_ROUND', by: 'system' })
+    const pending = h2.effectsOf('REQUEST_AUTO_TRACK').at(-1)!
+    expect(h2.err({ type: 'SKIP_ROUND', by: 'system' })).toBe('STALE')
+    h2.ok({ type: 'SKIP_ROUND', by: 'system', requestId: pending.requestId })
     expect(h2.phase()).toBe('GAME_COMPLETE')
     expect(h2.pub().results!.roundsPlayed).toBe(0)
   })
@@ -210,7 +212,7 @@ describe('playback flow', () => {
     expect(h.phase()).toBe('COUNTDOWN')
   })
 
-  it('missing "playing" report after the scheduled start → RECOVERING, then resumes the same window', () => {
+  it('missing "playing" report after the scheduled start → RECOVERING, then resumes the same window (unheard time not consumed)', () => {
     const h = new Harness()
     h.start()
     h.toTrackSelection()
@@ -226,12 +228,13 @@ describe('playback flow', () => {
     expect(h.phase()).toBe('PREPARING_PLAYBACK')
     h.report('ready')
     expect(h.phase()).toBe('COUNTDOWN')
+    // Nothing was heard: the clip resumes from its start and the whole window is still available.
     const resume = h.lastPlayback('resume')
-    expect(resume.request).toMatchObject({ fromClipMs: TIMINGS.playbackStartTimeoutMs })
+    expect(resume.request).toMatchObject({ fromClipMs: 0 })
     h.advance(TIMINGS.countdownMs)
     expect(h.phase()).toBe('LISTENING')
-    // Remaining window time is preserved.
-    expect(h.round().buzzer.closesAt! - h.now).toBe(closesAt - (closesAt - 15_000 + TIMINGS.playbackStartTimeoutMs))
+    expect(h.round().buzzer.closesAt! - h.now).toBe(15_000)
+    expect(closesAt).toBeGreaterThan(0)
   })
 })
 

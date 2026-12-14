@@ -17,7 +17,10 @@ export function handlePlaybackReport(ctx: Ctx, command: PlaybackCommandRecord, r
   const suspension = s.suspension
 
   if (command.action === 'prepare') {
-    if (command.commandId !== playback.prepareCommandId) return
+    if (command.commandId !== playback.prepareCommandId) {
+      ctx.noop = true // superseded command: acknowledged, nothing changes
+      return
+    }
     command.reports.push(report.status)
     if (report.status === 'ready') {
       playback.preparedFor = report.from
@@ -42,7 +45,10 @@ export function handlePlaybackReport(ctx: Ctx, command: PlaybackCommandRecord, r
   }
 
   if (command.action === 'play' || command.action === 'resume') {
-    if (command.commandId !== playback.playCommandId) return
+    if (command.commandId !== playback.playCommandId) {
+      ctx.noop = true // superseded command: acknowledged, nothing changes
+      return
+    }
     command.reports.push(report.status)
     if (report.status === 'playing') {
       playback.playStartDeadline = null
