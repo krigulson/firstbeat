@@ -58,8 +58,14 @@ export const customTrackSchema = z.object({
   year: z.number().int().min(1900).max(2100).nullable(),
 })
 
+/**
+ * Track ids embed a slug of artist + title (`builtin:elton-john-rocket-man-i-think-its-going-to-be-…`),
+ * so they can be longer than the generated ids above.
+ */
+const trackId = z.string().min(1).max(160)
+
 export const djSelectTrackSchema = z.union([
-  z.object({ candidateId: id }).strict(),
+  z.object({ candidateId: trackId }).strict(),
   z.object({ custom: customTrackSchema }).strict(),
 ])
 

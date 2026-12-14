@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   CRITERION_IDS,
@@ -55,9 +55,19 @@ const wrongAnswerPenalty = field('wrongAnswerPenalty')
 const randomClipStart = field('randomClipStart')
 
 const CLIP_PRESETS = [10, 15, 20] as const
+const isPresetClip = (sec: number) => (CLIP_PRESETS as readonly number[]).includes(sec)
+/** "Custom" stays selected while its stepper passes a preset value (else 5–9 s were unreachable). */
+const customClip = ref(!isPresetClip(model.value.clipDurationSec))
+watch(
+  () => model.value.clipDurationSec,
+  (sec) => {
+    if (!isPresetClip(sec)) customClip.value = true
+  },
+)
 const clipChoice = computed<number | 'custom'>({
-  get: () => ((CLIP_PRESETS as readonly number[]).includes(model.value.clipDurationSec) ? model.value.clipDurationSec : 'custom'),
+  get: () => (customClip.value ? 'custom' : model.value.clipDurationSec),
   set: (v) => {
+    customClip.value = v === 'custom'
     model.value = { ...model.value, clipDurationSec: v === 'custom' ? 25 : v }
   },
 })

@@ -5,10 +5,10 @@
 |---|---|---|
 | 0 Discovery | Environment, design reference, Spotify policy & API research, dependency verification | done |
 | 1 Foundation | Monorepo (pnpm + turbo), shared contracts, engine/provider contracts, tooling, docs skeleton | done |
-| 2 Parallel core | A1 answer+scoring · A2 game+buzzer engine · B server · C providers+intelligence · D web UI | in progress |
-| 3 Integration | Wire web ↔ server, resolve contract mismatches, end-to-end happy path | pending |
-| 4 Visual polish | Screen-by-screen comparison with `design/ui-ux-concept.png`, motion, a11y | pending |
-| 5 QA | Typecheck, lint, unit, integration, Playwright multiplayer E2E, builds, independent reviews | pending |
+| 2 Parallel core | A1 answer+scoring · A2 game+buzzer engine · B server · C providers+intelligence · D web UI | done |
+| 3 Integration | Wire web ↔ server, resolve contract mismatches, end-to-end happy path | done |
+| 4 Visual polish | Screen-by-screen comparison with `design/ui-ux-concept.png`, motion, a11y | done (see DESIGN_SYSTEM.md §4) |
+| 5 QA | Typecheck, lint, unit, integration, Playwright multiplayer E2E, builds, independent reviews | done |
 
 ## Workstreams & file ownership (Phase 2)
 Agents edit only the paths they own. Shared files (`packages/shared`, contracts, root config,

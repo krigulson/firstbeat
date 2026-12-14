@@ -130,6 +130,9 @@ ol {
     calc(var(--fb-safe-bottom) + var(--fb-space-5)) calc(var(--fb-safe-left) + var(--fb-space-5));
   display: flex;
   flex-direction: column;
+  /* Decorative rotating/glowing layers (visualizer sweep, beams) must not widen the page on small
+     phones. `clip` (unlike `hidden`) creates no scroll container, so sticky bars keep working. */
+  overflow-x: clip;
 }
 
 .fb-section-title {

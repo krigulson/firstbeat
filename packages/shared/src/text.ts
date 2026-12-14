@@ -30,7 +30,7 @@ export const displayText = (min: number, max: number) =>
 const ZWJ = String.fromCodePoint(0x200d)
 const VS16 = String.fromCodePoint(0xfe0f)
 const EMOJI_ONLY = new RegExp(
-  `^(?:\\p{Extended_Pictographic}|\\p{Regional_Indicator}|\\p{Emoji_Modifier}|[${ZWJ}${VS16}])+$`,
+  `^(?:\\p{Extended_Pictographic}|\\p{Regional_Indicator}|\\p{Emoji_Modifier}|${ZWJ}|${VS16})+$`,
   'u',
 )
 

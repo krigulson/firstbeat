@@ -46,3 +46,17 @@ Avatars are an emoji on a hue gradient. No photo upload — less personal data, 
 ## D-010 Room codes: 5 characters
 Matches the concept ("Q7F8K"). 31-symbol alphabet without ambiguous characters (≈28.6M codes) combined
 with per-IP join rate limiting and uniform not-found errors.
+
+## D-011 Abuse limits sized for a home server
+Per-IP caps (5 open rooms, 40 sockets), a 2-minute TTL for rooms nobody connected to, a server-wide
+failed-room-lookup throttle (60/min → 30 s lockout) and IPv6 /64 bucketing. Friends on a LAN each have
+their own IP, so normal play is unaffected; E2E tests raise the limits via env vars. `TRUST_PROXY=true`
+is rejected because it lets clients spoof their IP — use a hop count or CIDR list.
+
+## D-012 Per-round random demo audio
+The demo synth spec is generated from fresh randomness per (game, round) instead of from the track id,
+so the playback device (often a guessing player) cannot fingerprint songs across rounds or rooms.
+
+## D-013 Restart recovery is explicit
+A restored engine refuses all commands and ignores timers until `RECOVER_AFTER_RESTART`; downtime is never
+fast-forwarded. The interrupted round restarts at track selection in RECOVERING until the host resumes.

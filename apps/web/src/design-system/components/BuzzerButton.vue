@@ -54,7 +54,7 @@ function onClick(e: MouseEvent): void {
 </script>
 
 <template>
-  <div class="fb-buzzer" :class="`is-${state}`" :style="{ '--bz': `${size}px` }">
+  <div class="fb-buzzer" :class="`is-${state}`" :style="{ '--bz': `${size}px` }" data-testid="buzzer" :data-state="state">
     <span class="fb-buzzer__halo" aria-hidden="true" />
     <span class="fb-buzzer__ring" aria-hidden="true" />
     <button

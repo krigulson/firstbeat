@@ -27,7 +27,7 @@ function actionable(id: string): boolean {
 </script>
 
 <template>
-  <ul class="fb-plist">
+  <ul class="fb-plist" data-testid="player-list">
     <li v-for="p in players" :key="p.id" class="fb-plist__item">
       <component
         :is="actionable(p.id) ? 'button' : 'div'"

@@ -146,12 +146,13 @@ function yearLabel(c: TrackCandidate): string {
             :class="{ 'is-selected': selectedId === c.id }"
             :aria-pressed="selectedId === c.id"
             :aria-label="t('dj.choose', { title: `${c.title} — ${c.artists.join(', ')}` })"
+            data-testid="candidate"
             @click="selectedId = selectedId === c.id ? null : c.id"
           >
             <TrackArt :url="c.artworkUrl" :seed="c.id" :size="56" />
             <span class="fb-pick__meta">
-              <span class="fb-pick__song">{{ c.title }}</span>
-              <span class="fb-pick__artist">{{ c.artists.join(', ') }}</span>
+              <span class="fb-pick__song" data-testid="candidate-title">{{ c.title }}</span>
+              <span class="fb-pick__artist" data-testid="candidate-artist">{{ c.artists.join(', ') }}</span>
               <span class="fb-pick__year" :class="{ 'is-approx': c.yearReliability !== 'reliable' }">{{ yearLabel(c) }}</span>
             </span>
             <span class="fb-pick__play" aria-hidden="true">

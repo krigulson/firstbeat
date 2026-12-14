@@ -4,6 +4,7 @@ import {
   applySettingsPatch,
   computeClockSample,
   createSeededRng,
+  djSelectTrackSchema,
   estimateClockOffset,
   matchesCategories,
   playerProfileSchema,
@@ -76,6 +77,13 @@ describe('schemas', () => {
     expect(sanitizeDisplayText('  Karl\u0000‮  the\n DJ ')).toBe('Karl the DJ')
     const parsed = playerProfileSchema.safeParse({ name: '​​', avatar: { emoji: '🎧', hue: 10 } })
     expect(parsed.success).toBe(false)
+  })
+
+  it('accepts long built-in track ids as DJ candidates (E2E regression)', () => {
+    const candidateId = 'builtin:elton-john-rocket-man-i-think-its-going-to-be-a-long-long-time'
+    expect(candidateId.length).toBeGreaterThan(64)
+    expect(djSelectTrackSchema.safeParse({ candidateId }).success).toBe(true)
+    expect(djSelectTrackSchema.safeParse({ candidateId: 'x'.repeat(161) }).success).toBe(false)
   })
 })
 
