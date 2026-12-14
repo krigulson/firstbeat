@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { AnswerInput, PublicRoomState, Track, TrackCandidate } from '@firstbeat/shared'
 import { FAKE_TRACKS, createFakeProviders } from './helpers/fake-providers'
 import { type GameHarness, connectSpectator, isEngineImplemented, setupGame } from './helpers/game-harness'
+import { ManualClock } from './helpers/manual-clock'
 import { TestClient, joinRoom, sleep, startTestServer, testConfig, until } from './helpers/test-server'
 
 const ENGINE_READY = isEngineImplemented()
@@ -119,7 +120,13 @@ describe.skipIf(!ENGINE_READY)('Gameplay with the real engine', () => {
     const track = await selectFirst(h, dj)
     await toListening(h)
     const [a, b] = nonDj(h, dj)
-    expect((await buzz(a!)).ok).toBe(true)
+    const listening = await a!.waitForState((s) => !!s.round?.buzzer.open, 'window 1 open')
+    const windowOne = listening.round!.buzzer.windowId!
+    const buzzOne = randomUUID()
+    expect(await a!.request('buzz', { windowId: windowOne, buzzId: buzzOne })).toEqual({
+      ok: true,
+      data: { accepted: true, winnerId: a!.id },
+    })
     await answer(h, a!, { title: track.title, artist: 'wrong artist' })
     const steal = await afterResult(h)
     expect(steal.phase).toBe('STEAL')
@@ -130,6 +137,12 @@ describe.skipIf(!ENGINE_READY)('Gameplay with the real engine', () => {
     expect(again.ok).toBe(false)
     const ackB = await buzz(b!)
     expect(ackB).toEqual({ ok: true, data: { accepted: true, winnerId: b!.id } })
+    // Acks describe the PRESSED window: A's re-sent original press still reports window 1 (A won it)…
+    const resent = await a!.request('buzz', { windowId: windowOne, buzzId: buzzOne })
+    expect(resent).toEqual({ ok: true, data: { accepted: true, winnerId: a!.id } })
+    // …and a NEW press on window 1 during the steal is not accepted.
+    const late = await a!.request('buzz', { windowId: windowOne, buzzId: randomUUID() })
+    expect(late).toEqual({ ok: true, data: { accepted: false, winnerId: a!.id } })
     await answer(h, b!, { artist: track.artists[0]! })
     const end = await afterResult(h)
     expect(end.phase).toBe('TRACK_REVEAL')
@@ -445,6 +458,68 @@ describe.skipIf(!ENGINE_READY)('Gameplay with the real engine', () => {
     } finally {
       host.close()
       other.close()
+      await h2.close()
+    }
+  })
+})
+
+describe.skipIf(!ENGINE_READY)('Spectator lifecycle with the real engine (S7)', () => {
+  it('lets the host kick a spectator device and removes a spectator that leaves', async () => {
+    const h = await game({ playerCount: 2 })
+    const tv = await connectSpectator(h)
+    const tv2 = await connectSpectator(h)
+    await h.host.waitForState((s) => s.spectators?.filter((sp) => sp.connected).length === 2, 'two spectators')
+    expect(await h.players[0]!.request('room:kick', { playerId: tv.id })).toMatchObject({ ok: false, error: { code: 'NOT_HOST' } })
+    expect((await h.host.request('room:kick', { playerId: tv.id })).ok).toBe(true)
+    await until(() => tv.ended?.reason === 'kicked' && tv.disconnected, 2_000, 'tv kicked')
+    await h.host.waitForState((s) => !s.spectators?.some((sp) => sp.id === tv.id), 'kicked spectator removed')
+    expect((await tv2.request('room:leave')).ok).toBe(true)
+    await until(() => tv2.ended?.reason === 'left', 2_000, 'tv2 left')
+    const s = await h.host.waitForState((st) => (st.spectators ?? []).length === 0, 'spectator list empty')
+    expect(s.spectatorCount).toBe(0)
+    expect(h.host.state.players).toHaveLength(2)
+  })
+})
+
+describe.skipIf(!ENGINE_READY)('Restart after a long outage (finding 1)', () => {
+  it('does not fast-forward the game through deadlines that elapsed while the server was down', async () => {
+    const h = await game({ playerCount: 3, settings: { rounds: 1 } })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const track = await selectFirst(h, dj)
+    await toListening(h)
+    const [a] = nonDj(h, dj)
+    expect((await buzz(a!)).ok).toBe(true)
+    await answer(h, a!, { title: track.title, artist: track.artists[0]! })
+    // Last round revealed: on time, the reveal → round complete → GAME_COMPLETE timers would finish the game.
+    expect((await afterResult(h)).phase).toBe('TRACK_REVEAL')
+    const before = h.host.state
+    const room = h.ts.server.registry.getByCode(h.host.session.code)!
+    await room.persistNow()
+    const repository = h.repository
+    const downAt = h.clock.now()
+    for (const c of h.all) c.close()
+    await h.ts.close()
+    harnesses.splice(harnesses.indexOf(h), 1)
+
+    // Restart 10 minutes later: every persisted deadline (clip end, steal, reveal…) is long past.
+    const clock = new ManualClock(downAt + 10 * 60_000)
+    const h2 = await startTestServer({ repository, clock, providers: createFakeProviders() }, testConfig())
+    const host = await TestClient.connect(h2.url, h.host.session)
+    try {
+      const s = await host.waitForPhase('RECOVERING')
+      expect(s.recoveryReason).toBe('server_restart')
+      expect(s.gameNumber).toBe(before.gameNumber)
+      expect(s.round?.number).toBe(before.round!.number)
+      expect(s.results).toBeNull()
+      // Time keeps passing after the restart: still waiting for the host, nothing persisted as finished.
+      clock.advance(60_000)
+      await sleep(30)
+      expect(host.state.phase).toBe('RECOVERING')
+      expect(repository.gameResults).toHaveLength(0)
+      expect(host.events.some((e) => e.type === 'game_finished')).toBe(false)
+    } finally {
+      host.close()
       await h2.close()
     }
   })

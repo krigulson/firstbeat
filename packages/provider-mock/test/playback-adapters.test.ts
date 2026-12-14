@@ -1,4 +1,5 @@
 import type { ClipWindow } from '@firstbeat/shared'
+import { createSeededRng } from '@firstbeat/shared'
 import { describe, expect, it } from 'vitest'
 import {
   BUILTIN_TRACKS,
@@ -6,12 +7,14 @@ import {
   DEMO_ROOT_SEMITONE_RANGE,
   createCustomTrack,
   createDemoPlaybackAdapter,
+  createDemoSpec,
   demoPlaybackAdapter,
   manualPlaybackAdapter,
 } from '../src'
 
 const clip: ClipWindow = { startMs: 42_000, durationMs: 10_000, strategy: 'random_window' }
 const track = BUILTIN_TRACKS.find((t) => t.title === 'Bohemian Rhapsody')!
+const other = BUILTIN_TRACKS.find((t) => t.id !== track.id)!
 
 describe('demoPlaybackAdapter', () => {
   it('declares synthesized, non-real audio on the client device', () => {
@@ -24,20 +27,28 @@ describe('demoPlaybackAdapter', () => {
     })
   })
 
-  it('builds a deterministic opaque spec for a given salt', () => {
-    const adapter = createDemoPlaybackAdapter({ salt: 'test-salt' })
-    const a = adapter.buildSource(track, clip)
-    const b = adapter.buildSource(track, { ...clip, startMs: 0 })
+  it('derives the spec from randomness only, never from the track or the clip', () => {
+    // Same random stream → same spec, whatever the track: the spec cannot identify a song.
+    const a = createDemoPlaybackAdapter({ random: createSeededRng(7) }).buildSource(track, clip)
+    const b = createDemoPlaybackAdapter({ random: createSeededRng(7) }).buildSource(other, { ...clip, startMs: 0 })
     expect(a).toEqual(b)
     expect(a.kind).toBe('demo')
   })
 
+  it('gives the same song a different tune every time it is prepared (no fingerprinting across rooms/games)', () => {
+    const specs = new Set(
+      Array.from({ length: 20 }, () => {
+        const s = demoPlaybackAdapter.buildSource(track, clip)
+        return JSON.stringify(s)
+      }),
+    )
+    expect(specs.size).toBe(20)
+  })
+
   it('produces specs within the documented ranges', () => {
-    const adapter = createDemoPlaybackAdapter({ salt: 'ranges' })
-    for (const t of BUILTIN_TRACKS) {
-      const source = adapter.buildSource(t, clip)
-      if (source.kind !== 'demo') throw new Error('expected demo source')
-      const { spec } = source
+    const rng = createSeededRng(1)
+    for (let i = 0; i < 500; i++) {
+      const spec = createDemoSpec(rng)
       expect(Object.keys(spec).sort()).toEqual(['bpm', 'rootSemitone', 'scale', 'seed', 'timbre'])
       expect(Number.isInteger(spec.seed) && spec.seed >= 0 && spec.seed < 2 ** 32).toBe(true)
       expect(spec.bpm).toBeGreaterThanOrEqual(DEMO_BPM_RANGE.min)
@@ -50,7 +61,6 @@ describe('demoPlaybackAdapter', () => {
   })
 
   it('carries no title, artist, year or id information', () => {
-    const adapter = createDemoPlaybackAdapter({ salt: 'privacy' })
     const enumStrings = new Set([
       'demo',
       'major',
@@ -64,7 +74,7 @@ describe('demoPlaybackAdapter', () => {
       'bell',
     ])
     for (const t of BUILTIN_TRACKS) {
-      const source = adapter.buildSource(t, clip)
+      const source = demoPlaybackAdapter.buildSource(t, clip)
       // Only numbers and fixed enum strings: no free text can leak.
       const strings: string[] = []
       JSON.stringify(source, (_key, value: unknown) => {
@@ -72,26 +82,11 @@ describe('demoPlaybackAdapter', () => {
         return value
       })
       for (const s of strings) expect(enumStrings).toContain(s)
-      if (source.kind !== 'demo') throw new Error('expected demo source')
-      expect(Object.values(source.spec)).not.toContain(t.originalYear)
     }
   })
 
-  it('depends on the salt so seeds cannot be precomputed from public ids', () => {
-    const a = createDemoPlaybackAdapter({ salt: 'one' }).buildSource(track, clip)
-    const b = createDemoPlaybackAdapter({ salt: 'two' }).buildSource(track, clip)
-    expect(a).not.toEqual(b)
-  })
-
-  it('gives different tracks different tunes', () => {
-    const adapter = createDemoPlaybackAdapter({ salt: 'spread' })
-    const seeds = new Set(
-      BUILTIN_TRACKS.map((t) => {
-        const s = adapter.buildSource(t, clip)
-        return s.kind === 'demo' ? s.spec.seed : -1
-      }),
-    )
-    expect(seeds.size).toBe(BUILTIN_TRACKS.length)
+  it('rejects a random source outside [0, 1)', () => {
+    expect(() => createDemoSpec(() => 1)).toThrow(RangeError)
   })
 })
 

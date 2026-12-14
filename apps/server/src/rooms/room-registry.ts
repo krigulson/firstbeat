@@ -25,7 +25,11 @@ export interface RoomRegistryOptions {
   /** Timing overrides passed to every engine (FIRSTBEAT_FAST_TIMERS / tests). */
   timing: Partial<TimingConfig> | undefined
   maxRooms: number
+  /** Concurrently open rooms per creator key (client IP / IPv6 /64). */
+  maxRoomsPerCreator: number
   emptyRoomTtlMs: number
+  /** Rooms that never had a socket attached are closed after this long. */
+  unclaimedRoomTtlMs: number
   persistDebounceMs: number
 }
 
@@ -33,6 +37,8 @@ export interface RoomRegistryOptions {
 export class RoomRegistry {
   private readonly rooms = new Map<string, RoomRuntime>()
   private readonly byCode = new Map<string, string>()
+  /** roomId → key of the client that created it (only rooms created in this process). */
+  private readonly creators = new Map<string, string>()
 
   constructor(private readonly options: RoomRegistryOptions) {}
 
@@ -54,7 +60,22 @@ export class RoomRegistry {
     return [...this.rooms.values()]
   }
 
-  createRoom(host: { name: string; avatar: AvatarSpec }, settings: RoomSettings): { room: RoomRuntime; hostId: string } {
+  /**
+   * Creates a room. `creatorKey` identifies the requesting client (IP, IPv6 /64): one client may
+   * only keep `maxRoomsPerCreator` rooms open at a time, so a single address cannot exhaust the
+   * global room capacity.
+   */
+  createRoom(
+    host: { name: string; avatar: AvatarSpec },
+    settings: RoomSettings,
+    creatorKey: string,
+  ): { room: RoomRuntime; hostId: string } {
+    if (this.openRoomsCreatedBy(creatorKey) >= this.options.maxRoomsPerCreator) {
+      this.sweep(this.options.clock.now())
+      if (this.openRoomsCreatedBy(creatorKey) >= this.options.maxRoomsPerCreator) {
+        throw new AppError('RATE_LIMITED', 'too many open rooms from this network')
+      }
+    }
     if (this.rooms.size >= this.options.maxRooms) {
       this.sweep(this.options.clock.now())
       if (this.rooms.size >= this.options.maxRooms) {
@@ -75,6 +96,7 @@ export class RoomRegistry {
       ...(this.options.timing ? { timing: this.options.timing } : {}),
     })
     const room = this.register(engine)
+    this.creators.set(roomId, creatorKey)
     room.markOfflineUntilConnected(hostId)
     this.options.logger.info({ roomId, roomCount: this.rooms.size }, 'room created')
     return { room, hostId }
@@ -86,6 +108,7 @@ export class RoomRegistry {
     const stored = await repository.loadRooms()
     const restored = new Set<string>()
     for (const record of stored) {
+      let room: RoomRuntime | null = null
       try {
         const engine = this.options.engineFactory.restore(record.snapshot, {
           rng: createSeededRng(randomSeed()),
@@ -94,20 +117,28 @@ export class RoomRegistry {
           ...(this.options.timing ? { timing: this.options.timing } : {}),
         })
         if (this.byCode.has(engine.code)) throw new Error('duplicate room code')
-        const room = this.register(engine)
+        room = this.register(engine)
+        room.markClaimed()
         room.recoverAfterRestart()
         restored.add(room.roomId)
       } catch (err) {
         logger.error({ err, roomId: record.id }, 'failed to restore room; discarding it')
+        // e.g. the engine refused RECOVER_AFTER_RESTART (an aborted room): never keep it half-alive.
+        room?.close()
         await repository.deleteRoom(record.id).catch(() => undefined)
       }
     }
-    const sessionCount = sessions.restore(await repository.loadSessions(), restored)
-    logger.info({ rooms: restored.size, sessions: sessionCount }, 'restored persisted rooms')
+    const restoredSessions = sessions.restore(await repository.loadSessions(), restored)
+    // Spectator devices start their idle timer at the restore (they may simply reconnect).
+    for (const s of restoredSessions) if (s.role === 'spectator') this.get(s.roomId)?.noteSpectatorSeen(s.participantId)
+    logger.info({ rooms: restored.size, sessions: restoredSessions.length }, 'restored persisted rooms')
     return restored.size
   }
 
-  /** Closes rooms that have had no live connection for longer than the TTL. */
+  /**
+   * Closes rooms that have had no live connection for longer than the TTL (a much shorter TTL for
+   * rooms nobody ever connected to) and expires stale spectator sessions.
+   */
   sweep(now: number): number {
     let closed = 0
     for (const room of [...this.rooms.values()]) {
@@ -116,9 +147,16 @@ export class RoomRegistry {
         this.unregister(room.roomId)
         continue
       }
-      if (emptySince != null && now - emptySince >= this.options.emptyRoomTtlMs) {
+      const unclaimed = !room.isClaimed && now - room.createdAt >= this.options.unclaimedRoomTtlMs
+      if (unclaimed || (emptySince != null && now - emptySince >= this.options.emptyRoomTtlMs)) {
         room.close()
         closed++
+        continue
+      }
+      try {
+        room.sweepSpectators(now)
+      } catch (err) {
+        this.options.logger.error({ err, roomId: room.roomId }, 'spectator sweep failed')
       }
     }
     return closed
@@ -150,7 +188,14 @@ export class RoomRegistry {
     return room
   }
 
+  private openRoomsCreatedBy(creatorKey: string): number {
+    let n = 0
+    for (const [roomId, key] of this.creators) if (key === creatorKey && this.get(roomId)) n++
+    return n
+  }
+
   private unregister(roomId: string): void {
+    this.creators.delete(roomId)
     const room = this.rooms.get(roomId)
     if (!room) return
     this.rooms.delete(roomId)

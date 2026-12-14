@@ -143,6 +143,12 @@ The adapter's implementation:
 
 - 64-character verifier from `node:crypto` (unbiased sampling), S256 challenge, and a 256-bit `state`
   bound to the requesting FIRSTBEAT session. The state expires after 10 minutes and works only once.
+- The state is also bound to the **browser** that started the flow (login-CSRF protection): the server's
+  `POST /api/spotify/authorize` sets an `HttpOnly`, `SameSite=Lax` cookie (`Secure` over HTTPS, path
+  `/api/spotify/callback`, 10 minutes) holding the state, and the callback only completes when that
+  cookie matches the `state` parameter (constant-time compare); it is cleared afterwards. A victim who
+  opens someone else's authorize link therefore cannot attach their Spotify account to that room.
+  `SPOTIFY_REDIRECT_URI` must use the same host name as the web app (cookies are per host).
 - Pending states are capped at 1,000.
 - The verifier never leaves the server.
 - Access tokens are refreshed 60 s before expiry, with one in-flight refresh per session.
@@ -153,7 +159,7 @@ The adapter's implementation:
 - Redirect URIs must be `https` (or `http` on a loopback address for local development).
 - Tokens are never logged, and the in-memory store never prints them.
 - Disconnect forgets the tokens. Spotify offers no revocation endpoint, so users remove access in their
-  Spotify account settings.
+  Spotify account settings. Closing a room also forgets that room's tokens.
 
 ## 9. Rate limits
 

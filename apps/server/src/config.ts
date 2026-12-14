@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { TimingConfig } from '@firstbeat/shared'
 import { RATE_LIMITS, TIMING } from '@firstbeat/shared'
+import { invalidTrustProxyEntries, type TrustProxySetting } from './security/client-ip'
 
 export type Env = Readonly<Record<string, string | undefined>>
 
@@ -19,6 +20,15 @@ export const FAST_TIMING: Partial<TimingConfig> = {
   trackRevealMs: 2_000,
   roundCompleteMs: 1_000,
 }
+
+/** Concurrently open rooms created from one client IP (IPv6: one /64). */
+export const DEFAULT_MAX_ROOMS_PER_IP = 5
+/** Concurrently open Socket.IO connections from one client IP (IPv6: one /64). */
+export const DEFAULT_MAX_SOCKETS_PER_IP = 40
+/** Failed room-code lookups per minute, server-wide, before lookups are paused for everyone. */
+export const DEFAULT_FAILED_LOOKUPS_PER_MINUTE = 60
+/** A room that never had a socket attached is closed after this long. */
+export const UNCLAIMED_ROOM_TTL_MS = 2 * 60_000
 
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const
 
@@ -38,19 +48,40 @@ const originList = z
   )
   .pipe(z.array(z.url()).min(1))
 
-/** TRUST_PROXY: true/false, a hop count, or a comma-separated list of addresses/CIDRs. */
+/**
+ * TRUST_PROXY: `false`, a hop count, or a comma-separated list of proxy addresses / CIDRs / named
+ * ranges (loopback, linklocal, uniquelocal). `true` is rejected: trusting every hop lets any client
+ * spoof its IP with X-Forwarded-For and escape every per-IP limit.
+ */
 const trustProxy = z
   .string()
   .trim()
-  .transform((v): boolean | number | string[] => {
+  .transform((v, ctx): TrustProxySetting => {
     const lower = v.toLowerCase()
-    if (lower === 'true' || lower === '1') return true
     if (lower === 'false' || lower === '0' || lower === '') return false
+    if (lower === 'true' || lower === 'yes' || lower === 'on') {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'TRUST_PROXY=true is not allowed: it trusts X-Forwarded-For from any client, so anyone could spoof their IP. ' +
+          'Use the number of proxy hops in front of the server (e.g. 1) or the proxy addresses/CIDRs (e.g. 10.0.0.0/8, loopback).',
+      })
+      return z.NEVER
+    }
     if (/^\d+$/.test(v)) return Number(v)
-    return v
+    const entries = v
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean)
+    const invalid = invalidTrustProxyEntries(entries)
+    if (invalid.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `TRUST_PROXY has invalid entries (${invalid.join(', ')}): use a hop count or IP addresses/CIDRs (or loopback, linklocal, uniquelocal).`,
+      })
+      return z.NEVER
+    }
+    return entries
   })
 
 const envSchema = z.object({
@@ -65,7 +96,15 @@ const envSchema = z.object({
   FIRSTBEAT_FAST_TIMERS: booleanFlag.default(false),
   TRUST_PROXY: trustProxy.default(false),
   MAX_ROOMS: z.coerce.number().int().min(1).max(100_000).default(500),
+  MAX_ROOMS_PER_IP: z.coerce.number().int().min(1).max(100_000).default(DEFAULT_MAX_ROOMS_PER_IP),
+  MAX_SOCKETS_PER_IP: z.coerce.number().int().min(1).max(100_000).default(DEFAULT_MAX_SOCKETS_PER_IP),
   RATE_LIMIT_ROOM_ENTRY_PER_MINUTE: z.coerce.number().int().min(1).max(100_000).default(RATE_LIMITS.joinPerMinute),
+  RATE_LIMIT_FAILED_LOOKUPS_PER_MINUTE: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(1_000_000)
+    .default(DEFAULT_FAILED_LOOKUPS_PER_MINUTE),
 })
 
 export interface ServerConfig {
@@ -83,11 +122,19 @@ export interface ServerConfig {
   fastTimers: boolean
   /** Engine timing overrides (fast timers, or tests). */
   timing: Partial<TimingConfig> | undefined
-  trustProxy: boolean | number | string[]
+  trustProxy: TrustProxySetting
   maxRooms: number
+  /** Concurrently open rooms created per client IP (IPv6 /64). */
+  maxRoomsPerIp: number
+  /** Concurrent sockets per client IP (IPv6 /64). */
+  maxSocketsPerIp: number
   /** Room create/join/spectate attempts per IP per minute. */
   roomEntryPerMinute: number
+  /** Server-wide failed room-code lookups per minute before lookups pause (anti code guessing). */
+  failedLookupsPerMinute: number
   emptyRoomTtlMs: number
+  /** TTL for rooms that never had a socket attached. */
+  unclaimedRoomTtlMs: number
   /** SPOTIFY_* variables, parsed by `@firstbeat/provider-spotify` (loadSpotifyConfig). */
   spotifyEnv: Env
 }
@@ -131,8 +178,12 @@ export function loadConfig(env: Env = process.env): ServerConfig {
     timing: e.FIRSTBEAT_FAST_TIMERS ? { ...FAST_TIMING } : undefined,
     trustProxy: e.TRUST_PROXY,
     maxRooms: e.MAX_ROOMS,
+    maxRoomsPerIp: e.MAX_ROOMS_PER_IP,
+    maxSocketsPerIp: e.MAX_SOCKETS_PER_IP,
     roomEntryPerMinute: e.RATE_LIMIT_ROOM_ENTRY_PER_MINUTE,
+    failedLookupsPerMinute: e.RATE_LIMIT_FAILED_LOOKUPS_PER_MINUTE,
     emptyRoomTtlMs: TIMING.emptyRoomTtlMs,
+    unclaimedRoomTtlMs: UNCLAIMED_ROOM_TTL_MS,
     spotifyEnv: Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith('SPOTIFY_'))),
   }
 }

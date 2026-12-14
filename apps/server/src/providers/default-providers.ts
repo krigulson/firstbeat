@@ -82,6 +82,13 @@ export function createDefaultProviders(config: ServerConfig, logger: Logger): Pr
     catalogFor,
     forgetRoom: (roomId) => {
       spotifyCatalogs.delete(roomId)
+      // A closed room must not keep a live Spotify grant (tokens are per room session key).
+      const auth = spotify.auth
+      if (auth) {
+        auth.disconnect(spotify.sessionKeyForRoom(roomId)).catch((err: unknown) => {
+          logger.warn({ err, roomId }, 'failed to forget Spotify tokens of a closed room')
+        })
+      }
     },
     providerInfo: () => buildProviderInfo({ builtinCatalog, spotify, builtinTrackCount: BUILTIN_TRACKS.length }),
   }

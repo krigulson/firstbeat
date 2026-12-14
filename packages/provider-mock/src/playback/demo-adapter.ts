@@ -2,8 +2,8 @@
  * Demo playback: the playback device synthesizes placeholder audio in the browser from an opaque
  * DemoAudioSpec. It is NEVER the real recording and must never be presented as such.
  */
-import { createSeededRng, hashString, pickRandom, randomInt } from '@firstbeat/shared'
-import type { ClipWindow, ClientPlaybackSource, DemoAudioSpec, Track } from '@firstbeat/shared'
+import { pickRandom, randomInt } from '@firstbeat/shared'
+import type { ClipWindow, ClientPlaybackSource, DemoAudioSpec, Rng, Track } from '@firstbeat/shared'
 import type { ClientPlaybackAdapter, PlaybackCapabilities } from '@firstbeat/music-provider'
 
 const SCALES: readonly DemoAudioSpec['scale'][] = [
@@ -32,34 +32,41 @@ export const DEMO_PLAYBACK_CAPABILITIES: Readonly<PlaybackCapabilities> = Object
 
 export interface DemoPlaybackAdapterOptions {
   /**
-   * Secret mixed into the per-track hash. The seed must not be a public function of the track id:
-   * the built-in catalog is open source, so an unsalted hash could be reversed by hashing every
-   * known id. Defaults to a random per-process salt; pass a fixed value only in tests.
+   * Uniform random source in [0, 1). Defaults to Web Crypto randomness; inject a seeded source only
+   * in tests.
    */
-  salt?: string
+  random?: Rng
 }
 
 /**
- * Builds a demo adapter. The spec is derived deterministically from hash(salt, track id), so the
- * same track sounds the same within one salt, but carries no title/artist/year/id information.
+ * Builds a demo adapter. Every `buildSource()` call returns a spec built from FRESH randomness: it
+ * is independent of the track (and of the clip), so a playback controller that is also a guessing
+ * player cannot recognise a song by its demo tune across rounds, games or rooms. Callers that need
+ * the same music for repeated prepares of one round (e.g. after a reconnect) cache the returned
+ * source themselves — the server's PlaybackCoordinator does this per (game, round, track).
  */
 export function createDemoPlaybackAdapter(
   options: DemoPlaybackAdapterOptions = {},
 ): ClientPlaybackAdapter {
-  const salt = options.salt ?? randomSalt()
+  const random = options.random ?? cryptoRandom
   return {
     capabilities: { ...DEMO_PLAYBACK_CAPABILITIES },
-    buildSource(track: Track, _clip: ClipWindow): ClientPlaybackSource {
-      return { kind: 'demo', spec: deriveDemoSpec(salt, track.id) }
+    buildSource(_track: Track, _clip: ClipWindow): ClientPlaybackSource {
+      return { kind: 'demo', spec: createDemoSpec(random) }
     },
   }
 }
 
-/** Default instance with a random per-process salt. */
+/** Default instance (crypto randomness). */
 export const demoPlaybackAdapter: ClientPlaybackAdapter = createDemoPlaybackAdapter()
 
-export function deriveDemoSpec(salt: string, trackId: string): DemoAudioSpec {
-  const rng = createSeededRng(hashString(`firstbeat-demo:v1\u0000${salt}\u0000${trackId}`))
+/** A demo synth spec drawn from `random` (uniform in [0, 1)). Carries no track information. */
+export function createDemoSpec(random: Rng): DemoAudioSpec {
+  const rng: Rng = () => {
+    const n = random()
+    if (!(n >= 0 && n < 1)) throw new RangeError('random source must return numbers in [0, 1)')
+    return n
+  }
   return {
     seed: Math.floor(rng() * 0x1_0000_0000) >>> 0,
     bpm: randomInt(rng, DEMO_BPM_RANGE.min, DEMO_BPM_RANGE.max),
@@ -73,12 +80,9 @@ interface RandomValuesSource {
   getRandomValues(array: Uint32Array): Uint32Array
 }
 
-function randomSalt(): string {
+/** Uniform [0, 1) from Web Crypto (Node 22 and every supported browser provide it). */
+function cryptoRandom(): number {
   const webCrypto = (globalThis as { crypto?: RandomValuesSource }).crypto
-  if (webCrypto) {
-    return Array.from(webCrypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join('')
-  }
-  // Node 22 and every supported browser expose Web Crypto; this fallback only keeps exotic
-  // runtimes working (the salt protects a game answer, not a secret credential).
-  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
+  if (!webCrypto) throw new Error('Web Crypto is required for demo playback specs')
+  return webCrypto.getRandomValues(new Uint32Array(1))[0]! / 0x1_0000_0000
 }

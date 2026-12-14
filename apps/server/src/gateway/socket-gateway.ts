@@ -22,6 +22,7 @@ import { AppError, toApiError } from '../errors'
 import type { RoomRegistry } from '../rooms/room-registry'
 import type { RoomRuntime } from '../rooms/room-runtime'
 import type { ParticipantConnection } from '../rooms/types'
+import { clientAddress, clientKey, type TrustProxyFn } from '../security/client-ip'
 import { TokenBucket, monotonicMs } from '../security/token-bucket'
 import type { Session, SessionStore } from '../sessions/session-store'
 
@@ -30,6 +31,8 @@ export interface InterServerEvents {}
 
 export interface SocketData {
   session: Session
+  /** Per-client key (IP, IPv6 /64) the socket counts against. */
+  clientKey: string
 }
 
 export type GameServer = Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>
@@ -63,6 +66,10 @@ export interface GatewayOptions {
   sessions: SessionStore
   clock: Clock
   logger: Logger
+  /** Same trust-proxy rules as HTTP, applied to the handshake's X-Forwarded-For. */
+  trustProxy: TrustProxyFn
+  /** Concurrent sockets per client key. */
+  maxSocketsPerIp: number
 }
 
 interface SocketLimiters {
@@ -82,8 +89,15 @@ interface RawListenerTarget {
  */
 export function attachSocketGateway(io: GameServer, options: GatewayOptions): void {
   const { registry, sessions, clock, logger } = options
+  /** Open sockets per client key (one home network should not be able to hog the server). */
+  const socketsPerClient = new Map<string, number>()
 
   io.use((socket, next) => {
+    const key = clientKey(
+      clientAddress(socket.request.socket.remoteAddress, socket.request.headers['x-forwarded-for'], options.trustProxy),
+    )
+    if ((socketsPerClient.get(key) ?? 0) >= options.maxSocketsPerIp) return next(new Error('RATE_LIMITED'))
+    socket.data.clientKey = key
     const auth: unknown = socket.handshake.auth
     const token = typeof auth === 'object' && auth !== null ? (auth as Record<string, unknown>)['token'] : undefined
     const session = sessions.resolve(token)
@@ -96,6 +110,13 @@ export function attachSocketGateway(io: GameServer, options: GatewayOptions): vo
 
   io.on('connection', (socket) => {
     const session = socket.data.session
+    const key = socket.data.clientKey
+    socketsPerClient.set(key, (socketsPerClient.get(key) ?? 0) + 1)
+    socket.on('disconnect', () => {
+      const n = (socketsPerClient.get(key) ?? 1) - 1
+      if (n <= 0) socketsPerClient.delete(key)
+      else socketsPerClient.set(key, n)
+    })
     const room = registry.get(session.roomId)
     if (!room) {
       socket.disconnect(true)
@@ -150,7 +171,8 @@ export function attachSocketGateway(io: GameServer, options: GatewayOptions): vo
     on('room:kick', {
       schema: kickSchema,
       roles: 'player',
-      handle: ({ room: r, participantId }, p) => r.dispatchOrThrow({ type: 'KICK', by: participantId, playerId: p.playerId }),
+      // `playerId` may also name a spectator device (KICK_SPECTATOR).
+      handle: ({ room: r, participantId }, p) => r.kick(participantId, p.playerId),
     })
     on('room:transferHost', {
       schema: transferHostSchema,
@@ -274,6 +296,8 @@ function registerHandler<E extends EventName, P>(
     }
     const fail = (err: unknown): void => {
       if (!(err instanceof AppError)) deps.log.error({ err, event }, 'socket handler failed')
+      else if (err.code === 'INTERNAL') deps.log.error({ event, detail: err.publicMessage }, 'socket handler failed (internal)')
+      // toApiError never forwards a message for INTERNAL.
       reply({ ok: false, error: toApiError(err) })
     }
     try {

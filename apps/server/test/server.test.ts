@@ -392,8 +392,13 @@ describe('Socket gateway', () => {
     expect(res.ok).toBe(true)
     await until(() => bob.ended?.reason === 'kicked' && bob.disconnected, 2_000, 'bob kicked')
     expect(await connectError(url, { token: p2.token })).toBe('UNAUTHORIZED')
-    // The kicked token can no longer be used to resume.
-    const rejoin = await joinRoom(url, host.code, 'Bob', p2.token)
+    // The kicked token can no longer be used to resume, nor to rejoin (per-room ban list)…
+    const banned = await api<{ error: ApiError }>(url, `/api/rooms/${host.code}/join`, {
+      body: { profile: { name: 'Bob', avatar: avatar() }, resumeToken: p2.token },
+    })
+    expect(banned.status).toBe(401)
+    // …while a fresh join (new profile, no old session) is allowed.
+    const rejoin = await joinRoom(url, host.code, 'Bob')
     expect(rejoin.participantId).not.toBe(p2.participantId)
   })
 
@@ -528,7 +533,9 @@ describe('Spotify gate', () => {
     })
     expect(start1.status).toBe(200)
     const state = new URL(start1.body.authorizeUrl).searchParams.get('state')!
-    const cb = await api(url, `/api/spotify/callback?code=abc&state=${state}`)
+    // The callback must come from the browser that started the flow (state cookie).
+    const cookie = (start1.headers.get('set-cookie') ?? '').split(';')[0]!
+    const cb = await api(url, `/api/spotify/callback?code=abc&state=${state}`, { headers: { cookie } })
     expect(cb.status).toBe(302)
     expect(cb.headers.get('location')).toContain(`/room/${host.code}?spotify=connected`)
 

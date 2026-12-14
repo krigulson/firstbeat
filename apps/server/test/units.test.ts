@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { pino } from 'pino'
+import type { ClientPlaybackAdapter } from '@firstbeat/music-provider'
 import type { PlaybackCommand } from '@firstbeat/shared'
 import { PLAYER_NAME_MAX_LENGTH, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '@firstbeat/shared'
 import { CatalogService } from '../src/catalog/catalog-service'
@@ -7,6 +8,9 @@ import { ConfigError, FAST_TIMING, loadConfig } from '../src/config'
 import { AppError, httpStatusFor, toApiError } from '../src/errors'
 import { stripQuery } from '../src/logger'
 import { PlaybackCoordinator } from '../src/playback/playback-coordinator'
+import { createDefaultProviders } from '../src/providers/default-providers'
+import { clientAddress, clientKey, compileTrustProxy } from '../src/security/client-ip'
+import { FailedLookupThrottle } from '../src/security/lookup-throttle'
 import { uniquePlayerName } from '../src/rooms/names'
 import { KeyedRateLimiter } from '../src/security/ip-rate-limiter'
 import { TokenBucket } from '../src/security/token-bucket'
@@ -58,6 +62,69 @@ describe('config', () => {
     expect(() => loadConfig({ WEB_ORIGIN: 'not a url' })).toThrow(ConfigError)
     expect(loadConfig({ TRUST_PROXY: '10.0.0.0/8,127.0.0.1' }).trustProxy).toEqual(['10.0.0.0/8', '127.0.0.1'])
   })
+
+  it('rejects TRUST_PROXY=true and invalid proxy lists with a clear error (S4)', () => {
+    for (const v of ['true', 'TRUE', 'yes']) {
+      expect(() => loadConfig({ TRUST_PROXY: v })).toThrow(/TRUST_PROXY=true is not allowed/)
+    }
+    expect(() => loadConfig({ TRUST_PROXY: '10.0.0.0/8,proxy.example' })).toThrow(/TRUST_PROXY has invalid entries \(proxy\.example\)/)
+    expect(() => loadConfig({ TRUST_PROXY: '10.0.0.0/33' })).toThrow(ConfigError)
+    expect(loadConfig({ TRUST_PROXY: '1' }).trustProxy).toBe(1)
+    expect(loadConfig({ TRUST_PROXY: '0' }).trustProxy).toBe(false)
+    expect(loadConfig({ TRUST_PROXY: 'loopback, uniquelocal, fd00::/8' }).trustProxy).toEqual(['loopback', 'uniquelocal', 'fd00::/8'])
+  })
+
+  it('has per-client abuse limits (S3)', () => {
+    const c = loadConfig({})
+    expect(c.maxRoomsPerIp).toBe(5)
+    expect(c.maxSocketsPerIp).toBe(40)
+    expect(c.failedLookupsPerMinute).toBe(60)
+    expect(c.unclaimedRoomTtlMs).toBe(120_000)
+    const custom = loadConfig({ MAX_ROOMS_PER_IP: '50', MAX_SOCKETS_PER_IP: '200', RATE_LIMIT_FAILED_LOOKUPS_PER_MINUTE: '500' })
+    expect([custom.maxRoomsPerIp, custom.maxSocketsPerIp, custom.failedLookupsPerMinute]).toEqual([50, 200, 500])
+  })
+})
+
+describe('client IP (S4)', () => {
+  it('groups IPv6 clients by /64 and unwraps IPv4-mapped addresses', () => {
+    expect(clientKey('203.0.113.7')).toBe('203.0.113.7')
+    expect(clientKey('::ffff:203.0.113.7')).toBe('203.0.113.7')
+    expect(clientKey('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1:2::/64')
+    expect(clientKey('2001:DB8:1:2::9')).toBe('2001:db8:1:2::/64')
+    expect(clientKey('2001:db8:1:2::1.2.3.4')).toBe('2001:db8:1:2::/64')
+    expect(clientKey('fe80::1%eth0')).toBe('fe80:0:0:0::/64')
+    expect(clientKey('::1')).toBe('0:0:0:0::/64')
+    expect(clientKey('2001:db8:1:3::1')).not.toBe(clientKey('2001:db8:1:2::1'))
+  })
+
+  it('resolves the client address like proxy-addr', () => {
+    const none = compileTrustProxy(false)
+    expect(clientAddress('10.0.0.2', '1.1.1.1', none)).toBe('10.0.0.2')
+    const oneHop = compileTrustProxy(1)
+    expect(clientAddress('10.0.0.2', '9.9.9.9, 1.1.1.1', oneHop)).toBe('1.1.1.1')
+    expect(clientAddress('10.0.0.2', undefined, oneHop)).toBe('10.0.0.2')
+    const list = compileTrustProxy(['loopback', '10.0.0.0/8'])
+    expect(clientAddress('::ffff:127.0.0.1', '9.9.9.9, 10.1.2.3', list)).toBe('9.9.9.9')
+    expect(clientAddress('192.0.2.1', '9.9.9.9', list)).toBe('192.0.2.1')
+  })
+})
+
+describe('failed lookup throttle (S3)', () => {
+  it('pauses lookups after too many failures in a sliding window', () => {
+    let now = 0
+    const t = new FailedLookupThrottle(3, () => now, 60_000, 30_000)
+    t.recordFailure()
+    t.recordFailure()
+    expect(t.isLocked()).toBe(false)
+    now = 1_000
+    t.recordFailure()
+    expect(t.isLocked()).toBe(true)
+    now = 31_000
+    expect(t.isLocked()).toBe(false)
+    now = 61_001
+    t.recordFailure() // the first two fell out of the window
+    expect(t.isLocked()).toBe(false)
+  })
 })
 
 describe('errors', () => {
@@ -66,6 +133,11 @@ describe('errors', () => {
     expect(httpStatusFor('RATE_LIMITED')).toBe(429)
     expect(toApiError(new AppError('NOT_HOST'))).toEqual({ code: 'NOT_HOST' })
     expect(toApiError(new Error('secret stack'))).toEqual({ code: 'INTERNAL' })
+  })
+
+  it('never sends a message for INTERNAL (S9)', () => {
+    expect(toApiError(new AppError('INTERNAL', 'engine state dump'))).toEqual({ code: 'INTERNAL' })
+    expect(toApiError(new AppError('NOT_HOST', 'safe detail'))).toEqual({ code: 'NOT_HOST', message: 'safe detail' })
   })
 })
 
@@ -189,14 +261,21 @@ describe('PlaybackCoordinator', () => {
   const track = FAKE_TRACKS[0]!
   const clip = { startMs: 30_000, durationMs: 10_000, strategy: 'fixed_offset' as const }
 
-  function setup(mode: 'demo' | 'manual', djId = 'dj', connected = ['dj', 'tv', 'p1']) {
+  function setup(
+    mode: 'demo' | 'manual',
+    djId = 'dj',
+    connected = ['dj', 'tv', 'p1'],
+    options: { demoAdapter?: ClientPlaybackAdapter; gameNumber?: () => number } = {},
+  ) {
     const sent: Array<{ to: string; command: PlaybackCommand }> = []
     const reports: unknown[] = []
+    const providers = createFakeProviders()
     const coordinator = new PlaybackCoordinator(
       {
         roomId: 'r',
         playbackMode: () => mode,
         currentDjId: () => djId,
+        currentGameNumber: options.gameNumber ?? (() => 1),
         sendCommand: (to, command) => {
           if (!connected.includes(to)) return false
           sent.push({ to, command })
@@ -204,11 +283,52 @@ describe('PlaybackCoordinator', () => {
         },
         reportFromServer: (o) => reports.push(o),
       },
-      createFakeProviders(),
+      options.demoAdapter ? { ...providers, demoAdapter: options.demoAdapter } : providers,
       silent,
     )
     return { coordinator, sent, reports }
   }
+
+  /** A demo adapter that returns a new spec on every call (like the real one). */
+  function countingDemoAdapter(): ClientPlaybackAdapter & { calls: number } {
+    const adapter = {
+      calls: 0,
+      capabilities: createFakeProviders().demoAdapter.capabilities,
+      buildSource: () => {
+        adapter.calls++
+        return { kind: 'demo' as const, spec: { seed: adapter.calls, bpm: 100, rootSemitone: 0, scale: 'major' as const, timbre: 'pluck' as const } }
+      },
+    }
+    return adapter
+  }
+
+  const specOf = (cmd: PlaybackCommand | undefined) =>
+    cmd?.action === 'prepare' && cmd.source.kind === 'demo' ? cmd.source.spec.seed : null
+
+  it('never sends the real clip start to a demo controller (S2)', () => {
+    const { coordinator, sent } = setup('demo')
+    coordinator.handle({ kind: 'participant', id: 'tv' }, { commandId: 'c1', roundNumber: 1, action: 'prepare', track, clip })
+    expect(sent[0]!.command).toMatchObject({ action: 'prepare', clip: { startMs: 0, durationMs: 10_000 } })
+  })
+
+  it('reuses one fresh demo spec per (game, round, track) and draws a new one otherwise (S2)', () => {
+    const adapter = countingDemoAdapter()
+    let game = 1
+    const { coordinator, sent } = setup('demo', 'dj', ['tv', 'host'], { demoAdapter: adapter, gameNumber: () => game })
+    const prepare = (commandId: string, roundNumber: number, t = track, to = 'tv') =>
+      coordinator.handle({ kind: 'participant', id: to }, { commandId, roundNumber, action: 'prepare', track: t, clip })
+    prepare('c1', 1)
+    prepare('c2', 1, track, 'host') // re-prepare in the same round (e.g. controller changed)
+    expect(specOf(sent[1]!.command)).toBe(specOf(sent[0]!.command))
+    prepare('c3', 1, FAKE_TRACKS[1]!) // a different track in the same round
+    expect(specOf(sent[2]!.command)).not.toBe(specOf(sent[1]!.command))
+    prepare('c4', 2) // the same song in a later round sounds different
+    game = 2
+    prepare('c5', 2) // …and in another game
+    const seeds = sent.map((s) => specOf(s.command))
+    expect(new Set(seeds.slice(2)).size).toBe(3)
+    expect(adapter.calls).toBe(4)
+  })
 
   it('sends an opaque demo spec to the controller', () => {
     const { coordinator, sent } = setup('demo')
@@ -216,7 +336,7 @@ describe('PlaybackCoordinator', () => {
     expect(sent).toHaveLength(1)
     const cmd = sent[0]!.command
     expect(sent[0]!.to).toBe('tv')
-    expect(cmd).toMatchObject({ action: 'prepare', clip: { startMs: 30_000, durationMs: 10_000 } })
+    expect(cmd).toMatchObject({ action: 'prepare', clip: { startMs: 0, durationMs: 10_000 } })
     const json = JSON.stringify(cmd)
     expect(json).not.toContain(track.title)
     expect(json).not.toContain(track.artists[0]!)
@@ -257,5 +377,21 @@ describe('PlaybackCoordinator', () => {
     const { coordinator, reports } = setup('demo')
     coordinator.handle({ kind: 'server' }, { commandId: 'c1', roundNumber: 1, action: 'prepare', track, clip })
     expect(reports).toEqual([{ commandId: 'c1', roundNumber: 1, status: 'error', errorCode: 'provider_unavailable' }])
+  })
+})
+
+describe('default providers (S6)', () => {
+  it('forgets a room’s Spotify tokens when the room closes', async () => {
+    const config = loadConfig({
+      SPOTIFY_GAMEPLAY_ENABLED: 'true',
+      SPOTIFY_CLIENT_ID: '0123456789abcdef0123456789abcdef',
+      SPOTIFY_REDIRECT_URI: 'https://firstbeat.example/api/spotify/callback',
+    })
+    const providers = createDefaultProviders(config, silent)
+    const auth = providers.spotify.auth!
+    const disconnect = vi.spyOn(auth, 'disconnect')
+    providers.forgetRoom?.('room-1')
+    expect(disconnect).toHaveBeenCalledWith('room:room-1')
+    await Promise.resolve()
   })
 })

@@ -29,6 +29,13 @@ interface FakePlayer {
   score: number
 }
 
+interface FakeBuzzOutcome {
+  accepted: boolean
+  winnerId: string | null
+  code?: ErrorCode
+  message?: string
+}
+
 interface FakeData {
   roomId: string
   code: string
@@ -38,9 +45,23 @@ interface FakeData {
   hostId: string
   phase: GamePhase
   version: number
+  /** The CURRENT buzz window (opening a new one, e.g. a steal, replaces it). */
   window: { id: string; open: boolean; winner: string | null } | null
+  /** Idempotency ledger `${playerId}:${buzzId}` → first outcome (like the buzzer engine). */
+  buzzLedger: Record<string, FakeBuzzOutcome>
+  /** Winners of replaced windows (a press for an old window that had a winner names it). */
+  pastWindowWinners: Record<string, string | null>
   deadline: number | null
   seat: number
+}
+
+/** One engine call, in order (lets tests assert that no tick ran before a command). */
+export interface FakeEngineCall {
+  kind: 'handle' | 'tick'
+  type: string | null
+  now: number
+  /** Phase the engine was in when the call started. */
+  phase: GamePhase
 }
 
 /**
@@ -50,6 +71,13 @@ interface FakeData {
  */
 export class FakeEngine implements RoomEngine {
   readonly commands: EngineCommand[] = []
+  readonly calls: FakeEngineCall[] = []
+  /** Effects returned by the next successful PROVIDER_STATUS (lets tests inject effects). */
+  readonly queuedEffects: EngineEffect[] = []
+  /** Pending async request ids (REQUEST_SUGGESTIONS / REQUEST_AUTO_TRACK) the engine accepts replies for. */
+  readonly pendingRequestIds = new Set<string>()
+  /** Next handle() returns this error instead of running the command. */
+  failNext: { code: ErrorCode; message?: string } | null = null
   private d: FakeData
 
   constructor(data: FakeData) {
@@ -67,6 +95,8 @@ export class FakeEngine implements RoomEngine {
       phase: 'LOBBY',
       version: 1,
       window: null,
+      buzzLedger: {},
+      pastWindowWinners: {},
       deadline: null,
       seat: 1,
     })
@@ -81,22 +111,42 @@ export class FakeEngine implements RoomEngine {
   }
 
   // ── test controls ──
-  openBuzzWindow(id: string): void {
+  /** Opens a new buzz window (replacing the current one, like a steal window). */
+  openBuzzWindow(id: string, phase: GamePhase = 'LISTENING'): void {
+    if (this.d.window) this.d.pastWindowWinners[this.d.window.id] = this.d.window.winner
     this.d.window = { id, open: true, winner: null }
-    this.d.phase = 'LISTENING'
+    this.d.phase = phase
     this.d.version++
+  }
+
+  setPhase(phase: GamePhase): void {
+    this.d.phase = phase
+    this.d.version++
+  }
+
+  get phase(): GamePhase {
+    return this.d.phase
   }
 
   setDeadline(at: number | null): void {
     this.d.deadline = at
   }
 
-  handle(command: EngineCommand, _now: number): EngineResult {
+  handle(command: EngineCommand, now: number): EngineResult {
+    this.calls.push({ kind: 'handle', type: command.type, now, phase: this.d.phase })
     this.commands.push(command)
-    const fail = (code: ErrorCode): EngineResult => ({ ok: false, error: { code } })
-    const ok = (effects: EngineEffect[] = []): EngineResult => {
+    if (this.failNext) {
+      const error = this.failNext
+      this.failNext = null
+      return { ok: false, error }
+    }
+    const fail = (code: ErrorCode, message?: string): EngineResult => ({
+      ok: false,
+      error: message ? { code, message } : { code },
+    })
+    const ok = (effects: EngineEffect[] = [], outcome?: { buzz: { accepted: boolean; winnerId: string | null } }): EngineResult => {
       this.d.version++
-      return { ok: true, effects }
+      return outcome ? { ok: true, effects, outcome } : { ok: true, effects }
     }
     const player = (id: string) => this.d.players.find((p) => p.id === id)
     switch (command.type) {
@@ -114,6 +164,17 @@ export class FakeEngine implements RoomEngine {
         if (s) s.connected = command.connected
         else this.d.spectators.push({ id: command.spectatorId, connected: command.connected })
         return ok()
+      }
+      case 'SPECTATOR_LEAVE': {
+        if (!this.d.spectators.some((x) => x.id === command.spectatorId)) return fail('PLAYER_NOT_FOUND')
+        this.d.spectators = this.d.spectators.filter((x) => x.id !== command.spectatorId)
+        return ok()
+      }
+      case 'KICK_SPECTATOR': {
+        if (command.by !== this.d.hostId) return fail('NOT_HOST')
+        if (!this.d.spectators.some((x) => x.id === command.spectatorId)) return fail('PLAYER_NOT_FOUND')
+        this.d.spectators = this.d.spectators.filter((x) => x.id !== command.spectatorId)
+        return ok([{ type: 'PARTICIPANT_REMOVED', playerId: command.spectatorId, reason: 'kicked', participantKind: 'spectator' }])
       }
       case 'PLAYER_LATENCY': {
         const p = player(command.playerId)
@@ -160,24 +221,62 @@ export class FakeEngine implements RoomEngine {
         this.d.hostId = command.playerId
         return ok()
       case 'BUZZ': {
+        // Mirrors the real engine: idempotent per (player, buzzId); presses for a replaced window
+        // are stale (BUZZER_CLOSED); a locked window names its winner; `outcome.buzz` on success.
+        const key = `${command.playerId}:${command.buzzId}`
+        const previous = this.d.buzzLedger[key]
+        if (previous) {
+          if (previous.accepted) return { ok: true, effects: [], outcome: { buzz: { accepted: true, winnerId: previous.winnerId } } }
+          return fail(previous.code ?? 'BUZZER_CLOSED', previous.message)
+        }
         const w = this.d.window
-        if (!w || w.id !== command.windowId) return fail('BUZZER_CLOSED')
-        if (w.winner) return fail('BUZZER_LOCKED')
-        if (!w.open) return fail('BUZZER_CLOSED')
+        const reject = (code: ErrorCode, message?: string): EngineResult => {
+          this.d.buzzLedger[key] = { accepted: false, winnerId: w?.winner ?? null, code, ...(message ? { message } : {}) }
+          return fail(code, message)
+        }
+        if (!w || w.id !== command.windowId) {
+          const pastWinner = this.d.pastWindowWinners[command.windowId]
+          if (pastWinner) return reject('BUZZER_LOCKED', `winner:${pastWinner}`)
+          return reject('BUZZER_CLOSED', 'STALE_WINDOW')
+        }
+        if (w.winner) return reject('BUZZER_LOCKED', `winner:${w.winner}`)
+        if (!w.open) return reject('BUZZER_CLOSED', 'CLOSED')
         w.winner = command.playerId
         w.open = false
         this.d.phase = 'BUZZ_LOCKED'
-        return ok([{ type: 'EVENT', event: { type: 'buzz_accepted', playerId: command.playerId, reactionMs: 10, roundNumber: 1 } }])
+        this.d.buzzLedger[key] = { accepted: true, winnerId: command.playerId }
+        return ok(
+          [{ type: 'EVENT', event: { type: 'buzz_accepted', playerId: command.playerId, reactionMs: 10, roundNumber: 1 } }],
+          { buzz: { accepted: true, winnerId: command.playerId } },
+        )
       }
       case 'PROVIDER_STATUS':
+        return ok(this.queuedEffects.splice(0))
+      case 'SET_SUGGESTIONS':
+        if (!command.requestId || !this.pendingRequestIds.delete(command.requestId)) return fail('STALE')
+        return ok()
+      case 'SELECT_TRACK':
+        if (!command.requestId || !this.pendingRequestIds.delete(command.requestId)) return fail('STALE')
         return ok()
       case 'RECOVER_AFTER_RESTART':
+        // Like the real engine: an aborted room has nothing to recover.
+        if (this.d.phase === 'ABORTED') return fail('ROOM_CLOSED')
+        // Contract: everyone offline; deadlines that elapsed during the downtime are discarded.
+        for (const p of this.d.players) p.connected = false
+        for (const sp of this.d.spectators) sp.connected = false
+        this.d.deadline = null
         this.d.phase = this.d.phase === 'LOBBY' ? 'LOBBY' : 'RECOVERING'
         return ok()
+      case 'SKIP_ROUND':
+        if (command.by === 'system') {
+          if (!command.requestId || !this.pendingRequestIds.delete(command.requestId)) return fail('STALE')
+          return ok()
+        }
+        if (command.by !== this.d.hostId) return fail('NOT_HOST')
+        return fail('INVALID_PHASE')
       case 'START_GAME':
       case 'PAUSE':
       case 'RESUME':
-      case 'SKIP_ROUND':
       case 'END_GAME':
       case 'PLAY_AGAIN':
       case 'RETURN_TO_LOBBY':
@@ -190,6 +289,7 @@ export class FakeEngine implements RoomEngine {
   }
 
   tick(now: number): EngineEffect[] {
+    this.calls.push({ kind: 'tick', type: null, now, phase: this.d.phase })
     if (this.d.deadline !== null && now >= this.d.deadline) {
       this.d.deadline = null
       this.d.phase = 'TRACK_REVEAL'
@@ -233,6 +333,7 @@ export class FakeEngine implements RoomEngine {
       })),
       hostId: this.d.hostId,
       spectatorCount: this.d.spectators.filter((s) => s.connected).length,
+      spectators: this.d.spectators.map((s) => ({ id: s.id, connected: s.connected })),
       playbackSetup: { mode: this.d.settings.playbackMode, controller: null, status: 'ready', isRealAudio: false },
       gameNumber: 0,
       totalRounds: this.d.settings.rounds,

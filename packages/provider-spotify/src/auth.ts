@@ -3,7 +3,9 @@
  *
  * - The code verifier never leaves the server; the browser only sees the authorize URL.
  * - `state` is random, bound to the requesting FIRSTBEAT session, valid for 10 minutes and
- *   single-use (consumed on the first completion attempt, successful or not).
+ *   single-use (consumed on the first completion attempt, successful or not). Binding it to the
+ *   initiating browser (HttpOnly state cookie, checked before `completeAuthorization`) is the HTTP
+ *   layer's job: see apps/server/src/http/spotify-routes.ts.
  * - Access tokens last about an hour and are refreshed on demand; a rotated refresh token is stored.
  *   `invalid_grant` on refresh means the grant is gone (expired/revoked) → tokens are dropped and
  *   the session is "not connected". Rate limits and server errors keep the tokens.

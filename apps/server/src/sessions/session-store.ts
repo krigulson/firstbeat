@@ -4,6 +4,8 @@ import { generateSessionToken, hashToken } from '../security/tokens'
 
 export interface Session extends SessionRecord {
   readonly tokenHash: string
+  /** Server time the session was issued (restored sessions: the restore time). Memory only. */
+  readonly issuedAt: number
 }
 
 /**
@@ -16,15 +18,16 @@ export class SessionStore {
   constructor(
     private readonly repository: RoomRepository,
     private readonly logger: Logger,
+    private readonly now: () => number = Date.now,
   ) {}
 
   /** Creates a session and persists its hash. Returns the raw bearer token. */
   async issue(roomId: string, participantId: string, role: SessionRole): Promise<{ token: string; session: Session }> {
     const token = generateSessionToken()
     const tokenHash = hashToken(token)
-    const session: Session = { tokenHash, roomId, participantId, role }
+    const session: Session = { tokenHash, roomId, participantId, role, issuedAt: this.now() }
     this.byHash.set(tokenHash, session)
-    await this.repository.saveSession(session)
+    await this.repository.saveSession({ tokenHash, roomId, participantId, role })
     return { token, session }
   }
 
@@ -50,21 +53,37 @@ export class SessionStore {
     for (const [hash, s] of this.byHash) if (s.roomId === roomId) this.byHash.delete(hash)
   }
 
-  /** Restores persisted sessions for rooms that were restored. */
-  restore(sessions: StoredSession[], roomIds: ReadonlySet<string>): number {
-    let n = 0
+  /** Restores persisted sessions for rooms that were restored. Returns the restored sessions. */
+  restore(sessions: StoredSession[], roomIds: ReadonlySet<string>): Session[] {
+    const restored: Session[] = []
+    const issuedAt = this.now()
     for (const s of sessions) {
       if (!roomIds.has(s.roomId)) continue
-      this.byHash.set(s.tokenHash, { ...s })
-      n++
+      const session: Session = {
+        tokenHash: s.tokenHash,
+        roomId: s.roomId,
+        participantId: s.participantId,
+        role: s.role,
+        issuedAt,
+      }
+      this.byHash.set(s.tokenHash, session)
+      restored.push(session)
     }
-    return n
+    return restored
   }
 
-  countForRoom(roomId: string, role: SessionRole): number {
-    const participants = new Set<string>()
-    for (const s of this.byHash.values()) if (s.roomId === roomId && s.role === role) participants.add(s.participantId)
-    return participants.size
+  /** Live sessions of a room (optionally of one role). */
+  sessionsForRoom(roomId: string, role?: SessionRole): Session[] {
+    const out: Session[] = []
+    for (const s of this.byHash.values()) if (s.roomId === roomId && (role === undefined || s.role === role)) out.push(s)
+    return out
+  }
+
+  /** Token hashes of every live session of one participant (e.g. to ban them after a kick). */
+  tokenHashesFor(roomId: string, participantId: string): string[] {
+    return this.sessionsForRoom(roomId)
+      .filter((s) => s.participantId === participantId)
+      .map((s) => s.tokenHash)
   }
 
   get size(): number {

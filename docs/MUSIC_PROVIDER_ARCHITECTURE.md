@@ -77,17 +77,23 @@ recording".
 ### 3.1 `client_device` — demo (synthesized placeholder audio)
 
 1. Engine: `PLAYBACK prepare(track, clip)`.
-2. Server: `demoPlaybackAdapter.buildSource(track, clip)` → `{ kind: 'demo', spec: DemoAudioSpec }`.
+2. Server: `demoPlaybackAdapter.buildSource(track, clip)` → `{ kind: 'demo', spec: DemoAudioSpec }`
+   (the server's `PlaybackCoordinator` caches the source per game + round + track, see below).
 3. Server → the designated playback controller socket (host phone, laptop or TV):
-   `playback:command { action: 'prepare', source, clip: { startMs, durationMs } }`.
+   `playback:command { action: 'prepare', source, clip: { startMs: 0, durationMs } }` — the real clip
+   start is never sent to a demo controller (the synth does not need it and it hints at the track).
 4. The browser synthesizes music from the spec with WebAudio and reports `ready`; later `play` at a
    server timestamp, `pause`, `resume`, `stop` — each acknowledged with a `playback:report`.
 
-The spec (`seed`, `bpm` 80–140, `rootSemitone` −9…+2, `scale`, `timbre`) is derived deterministically
-from `hash(salt, trackId)`. The **salt** is random per server process (fixed only in tests): the built-in
-catalog is open source, so an unsalted hash of the track id could be reversed by hashing every known id.
-The same track therefore sounds the same within one server run, but the spec carries no title, artist,
-year, id or duration.
+The spec (`seed`, `bpm` 80–140, `rootSemitone` −9…+2, `scale`, `timbre`) is drawn from **fresh crypto
+randomness on every `buildSource()` call** (`createDemoSpec(rng)`); it is independent of the track and
+the clip. Earlier versions derived it from `hash(salt, trackId)`, which made the same song sound the
+same in every room and game of a server run: the default demo controller is the host — a guessing
+player — who could learn to recognise songs by their demo tune. Now the same song sounds different in
+every round, game and room. So that a re-sent prepare (e.g. after the controller reconnects) still plays
+the same music, the server's `PlaybackCoordinator` caches the source per (game number, round number,
+track id); the cache key never leaves the server. The spec carries no title, artist, year, id, duration
+or clip offset.
 
 ### 3.2 `human_operator` — manual (the DJ plays the real song)
 
@@ -117,13 +123,14 @@ The full `Track` exists only on the server until `TRACK_REVEAL`. What each recip
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Guessing players, spectators, TV view                       | Nothing about the track (public state is answer-free; enforced by the engine's snapshot functions) | `RevealedTrack` (title, artists, year + reliability, artwork, attribution) |
 | Current DJ                                                  | `TrackCandidate`s (suggestions/search results issued to them); in manual mode the cue sheet        | same                                                                       |
-| Demo playback controller (may be a guessing player's phone) | Opaque `DemoAudioSpec` + clip `startMs`/`durationMs` only                                          | —                                                                          |
+| Demo playback controller (may be a guessing player's phone) | Opaque, per-round random `DemoAudioSpec` + clip `durationMs` (`startMs` is always 0)               | —                                                                          |
 | Spotify (gated mode only)                                   | Server-side API calls with the connected account's token; tokens never leave the server            | —                                                                          |
 
 Additional guarantees implemented in the providers:
 
 - Catalog methods return deep copies; callers cannot mutate the catalog.
-- Demo specs contain only numbers and fixed enum strings (tested for every catalog track).
+- Demo specs contain only numbers and fixed enum strings (tested for every catalog track) and do not
+  depend on the track (tested: same random stream → same spec for different tracks).
 - The Spotify token store never serializes or inspects to a string containing tokens; auth errors never
   echo codes, verifiers or tokens; nothing in the providers logs.
 

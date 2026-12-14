@@ -43,8 +43,16 @@ const TICK_RETRY_MS = 1_000
 /** Minimum change before a latency sample is forwarded to the engine (avoids broadcast churn). */
 const LATENCY_MIN_DELTA_MS = 15
 
-/** Buzz windows whose winner is remembered for late-press acks. */
-const MAX_REMEMBERED_WINDOWS = 16
+/** A spectator session issued but never connected holds a slot (and lives) this long. */
+export const SPECTATOR_PENDING_TTL_MS = 2 * 60_000
+/** A spectator session whose device has been disconnected this long expires. */
+export const SPECTATOR_IDLE_TTL_MS = 10 * 60_000
+/** Kicked session tokens remembered per room (bounded). */
+const MAX_BANNED_TOKENS = 256
+/** Upper bound of deadlines settled before one command (guards against a stuck engine). */
+const MAX_PRE_TICKS = 1_000
+
+type AsyncRequestEffect = Extract<EngineEffect, { type: 'REQUEST_SUGGESTIONS' | 'REQUEST_AUTO_TRACK' }>
 
 /** Phases in which the DJ can browse the catalog. */
 const DJ_BROWSING_PHASES = new Set(['DJ_SELECTION', 'TRACK_SELECTION'])
@@ -70,11 +78,23 @@ export class RoomRuntime {
   private persistChain: Promise<void> = Promise.resolve()
   private dirtySincePersist = false
   private readonly latency = new Map<string, number>()
-  /** Winner per buzz window (recent windows only), so late presses learn who won. */
-  private readonly buzzWinners = new Map<string, string>()
+  /** Spectator id → last time its device was seen (attach/detach). Absent: never connected. */
+  private readonly spectatorSeen = new Map<string, number>()
+  /**
+   * Token hashes of kicked participants' sessions: a kicked player/spectator cannot come straight
+   * back with the same session / resume token (join and spectate refuse it with UNAUTHORIZED).
+   * Deliberate party-game choice: there are no accounts, so a kicked person CAN rejoin as a fresh
+   * profile with a new join (new browser profile / cleared storage); the host can simply kick again.
+   * Memory only (bounded; forgotten on restart or when the room closes).
+   */
+  private readonly bannedTokenHashes = new Set<string>()
   private closed = false
   /** Server time when the last connection left (null while someone is connected). */
   private emptySinceAt: number | null
+  /** Server time the runtime was created (room creation or restore). */
+  readonly createdAt: number
+  /** False until a first socket attached (rooms that are never used get a short TTL). */
+  private claimed = false
 
   constructor(
     private readonly engine: RoomEngine,
@@ -84,11 +104,13 @@ export class RoomRuntime {
     this.code = engine.code
     this.logger = deps.logger.child({ roomId: this.roomId })
     this.emptySinceAt = deps.clock.now()
+    this.createdAt = this.emptySinceAt
     this.coordinator = new PlaybackCoordinator(
       {
         roomId: this.roomId,
         playbackMode: () => this.playbackMode(),
         currentDjId: () => this.engine.currentDjId(),
+        currentGameNumber: () => this.engine.getPublicState(this.now()).gameNumber,
         sendCommand: (participantId, command) => this.sendPlaybackCommand(participantId, command),
         reportFromServer: (observation) => this.reportFromServer(observation),
       },
@@ -109,6 +131,16 @@ export class RoomRuntime {
 
   get connectionCount(): number {
     return this.connections.size
+  }
+
+  /** True once any socket attached (or the room was restored after a restart). */
+  get isClaimed(): boolean {
+    return this.claimed
+  }
+
+  /** Restored rooms were in use before the restart: they keep the normal empty-room TTL. */
+  markClaimed(): void {
+    this.claimed = true
   }
 
   now(): number {
@@ -150,8 +182,9 @@ export class RoomRuntime {
   dispatch(command: EngineCommand): EngineResult {
     if (this.closed) return { ok: false, error: { code: 'ROOM_CLOSED' } }
     const now = this.now()
-    // handle() never processes deadlines: settle every expired one first so the command sees
-    // the phase it would see had the timer fired exactly on time.
+    // handle() never processes deadlines: settle every deadline strictly before `now` first so the
+    // command sees the phase it would see had the timer fired exactly on time. A deadline equal to
+    // `now` is left to the timer: the engine itself accepts commands at `now <= deadline`.
     this.processDueDeadlines(now)
     let result: EngineResult
     try {
@@ -161,6 +194,11 @@ export class RoomRuntime {
       return { ok: false, error: { code: 'INTERNAL' } }
     }
     if (result.ok) this.runEffects(result.effects)
+    else if (result.error.code === 'INTERNAL') {
+      // Engine faults may describe internal state: log them, never forward the text to clients.
+      this.logger.error({ command: command.type, detail: result.error.message }, 'engine reported an internal error')
+      result = { ok: false, error: { code: 'INTERNAL' } }
+    }
     this.afterChange()
     return result
   }
@@ -192,6 +230,15 @@ export class RoomRuntime {
     if (this.connections.has(playerId)) return
     const player = this.publicState().players.find((p) => p.id === playerId)
     if (player?.connected) this.dispatch({ type: 'PLAYER_CONNECTION', playerId, connected: false })
+  }
+
+  /** Host removes a participant: a player (KICK) or a spectator device (KICK_SPECTATOR). */
+  kick(by: string, participantId: string): void {
+    if (!this.engine.hasPlayer(participantId) && this.isSpectator(participantId)) {
+      this.dispatchOrThrow({ type: 'KICK_SPECTATOR', by, spectatorId: participantId })
+      return
+    }
+    this.dispatchOrThrow({ type: 'KICK', by, playerId: participantId })
   }
 
   updateProfile(playerId: string, profile: PlayerProfileInput): void {
@@ -287,40 +334,28 @@ export class RoomRuntime {
   }
 
   /**
-   * Buzz arbitration. The engine decides synchronously; the ack tells every loser who won.
-   * Losing buzzes (window already taken) are answered with `accepted: false`, not an error.
+   * Buzz arbitration. The engine decides synchronously and reports the outcome of the pressed
+   * window (`outcome.buzz`, also for re-sent presses), so every ack describes THAT window — not
+   * whatever window happens to be current. Losing presses on a taken window are answered with
+   * `accepted: false` and the winner, not an error.
    */
   buzz(playerId: string, windowId: string, buzzId: string): { accepted: boolean; winnerId: string | null } {
     const result = this.dispatch({ type: 'BUZZ', playerId, windowId, buzzId })
-    const activeWinner = this.engine.getPublicState(this.now()).round?.activeBuzz?.playerId ?? null
     if (result.ok) {
-      const accepted = activeWinner === playerId
-      if (accepted) this.rememberBuzzWinner(windowId, playerId)
-      return { accepted, winnerId: this.buzzWinners.get(windowId) ?? activeWinner }
+      const outcome = result.outcome?.buzz
+      if (!outcome) {
+        this.logger.error({ windowId }, 'engine accepted BUZZ without a buzz outcome')
+        throw new AppError('INTERNAL')
+      }
+      return { accepted: outcome.accepted, winnerId: outcome.winnerId }
     }
     const code = result.error.code
-    // A window that already has a winner answers every later press with `accepted: false`,
-    // whatever phase the engine moved on to (BUZZ_LOCKED, ANSWERING…).
-    const knownWinner = this.buzzWinners.get(windowId)
-    if (knownWinner && code !== 'NOT_ELIGIBLE' && code !== 'RATE_LIMITED') {
-      return { accepted: knownWinner === playerId, winnerId: knownWinner }
+    if (code === 'BUZZER_LOCKED') {
+      // The pressed window is locked; the engine names its winner (`winner:<id>`).
+      const winnerId = /^winner:(.+)$/.exec(result.error.message ?? '')?.[1] ?? null
+      return { accepted: false, winnerId }
     }
-    if (code === 'BUZZER_LOCKED' || code === 'DUPLICATE') {
-      // The engine names the window's winner in the message (`winner:<id>`).
-      const named = /^winner:(.+)$/.exec(result.error.message ?? '')?.[1] ?? null
-      const winnerId = named ?? activeWinner
-      return { accepted: winnerId === playerId, winnerId }
-    }
-    throw new AppError(result.error.code, result.error.message)
-  }
-
-  private rememberBuzzWinner(windowId: string, playerId: string): void {
-    this.buzzWinners.set(windowId, playerId)
-    while (this.buzzWinners.size > MAX_REMEMBERED_WINDOWS) {
-      const oldest = this.buzzWinners.keys().next().value
-      if (oldest === undefined) break
-      this.buzzWinners.delete(oldest)
-    }
+    throw new AppError(code, result.error.message)
   }
 
   reportLatency(playerId: string, latencyMs: number): void {
@@ -348,6 +383,8 @@ export class RoomRuntime {
     const previous = this.connections.get(pid)
     this.connections.set(pid, connection)
     this.emptySinceAt = null
+    this.claimed = true
+    if (connection.role === 'spectator') this.spectatorSeen.set(pid, this.now())
     if (previous && previous.connectionId !== connection.connectionId) {
       previous.emit('session:replaced')
       previous.disconnect()
@@ -371,6 +408,7 @@ export class RoomRuntime {
     this.connections.delete(pid)
     this.latency.delete(pid)
     if (this.connections.size === 0) this.emptySinceAt = this.now()
+    if (connection.role === 'spectator') this.spectatorSeen.set(pid, this.now())
     if (this.closed) return
     if (connection.role === 'player') {
       if (this.engine.hasPlayer(pid)) this.dispatch({ type: 'PLAYER_CONNECTION', playerId: pid, connected: false })
@@ -383,26 +421,83 @@ export class RoomRuntime {
     return this.connections.get(connection.participantId)?.connectionId === connection.connectionId
   }
 
-  /** Spectator leaves voluntarily: revoke the session and close the connection. */
+  /** Spectator leaves voluntarily: revoke the session, remove it from the engine, close the connection. */
   removeSpectator(spectatorId: string): void {
     const conn = this.connections.get(spectatorId)
-    this.deps.sessions.revokeParticipant(this.roomId, spectatorId)
+    if (conn?.role === 'player') return
+    this.endSpectatorSession(spectatorId, 'left')
     if (conn) {
-      this.detach(conn)
       conn.emit('session:ended', { reason: 'left' })
       conn.disconnect()
     }
   }
 
+  /**
+   * Spectator slots in use: connected devices plus sessions issued less than
+   * SPECTATOR_PENDING_TTL_MS ago that have not connected yet. Sessions of devices that went away
+   * do not hold a slot (they can still resume while their session lives).
+   */
+  spectatorSlotsInUse(): number {
+    const now = this.now()
+    const ids = new Set<string>()
+    for (const conn of this.connections.values()) if (conn.role === 'spectator') ids.add(conn.participantId)
+    for (const s of this.deps.sessions.sessionsForRoom(this.roomId, 'spectator')) {
+      if (!this.spectatorSeen.has(s.participantId) && now - s.issuedAt < SPECTATOR_PENDING_TTL_MS) ids.add(s.participantId)
+    }
+    return ids.size
+  }
+
+  /** Records a spectator device as seen (restored sessions start their idle timer at restore). */
+  noteSpectatorSeen(spectatorId: string, at = this.now()): void {
+    if (!this.spectatorSeen.has(spectatorId)) this.spectatorSeen.set(spectatorId, at)
+  }
+
+  /**
+   * Expires spectator sessions that never connected (after SPECTATOR_PENDING_TTL_MS) or whose
+   * device has been gone for SPECTATOR_IDLE_TTL_MS. Returns how many expired.
+   */
+  sweepSpectators(now = this.now()): number {
+    if (this.closed) return 0
+    const expired = new Set<string>()
+    for (const s of this.deps.sessions.sessionsForRoom(this.roomId, 'spectator')) {
+      const id = s.participantId
+      if (this.connections.has(id) || expired.has(id)) continue
+      const seen = this.spectatorSeen.get(id)
+      const stale = seen === undefined ? now - s.issuedAt >= SPECTATOR_PENDING_TTL_MS : now - seen >= SPECTATOR_IDLE_TTL_MS
+      if (stale) expired.add(id)
+    }
+    for (const id of expired) this.endSpectatorSession(id, 'expired')
+    return expired.size
+  }
+
+  /** True if this token (by hash) belonged to a participant kicked from this room. */
+  isTokenBanned(tokenHash: string): boolean {
+    return this.bannedTokenHashes.has(tokenHash)
+  }
+
   // ───────────────────────── lifecycle ─────────────────────────
 
-  /** Restored from a snapshot: everyone is offline until they reconnect. */
+  /**
+   * Restored from a snapshot. RECOVER_AFTER_RESTART must be the engine's FIRST command and must not
+   * be preceded by a tick: every persisted deadline is in the past after the downtime, and ticking
+   * would fast-forward the game through it (e.g. straight to GAME_COMPLETE). The engine discards or
+   * rebases those deadlines itself and marks everyone offline until they reconnect.
+   */
   recoverAfterRestart(): void {
-    const state = this.publicState()
-    for (const p of state.players) {
-      if (p.connected) this.dispatch({ type: 'PLAYER_CONNECTION', playerId: p.id, connected: false })
+    if (this.closed) return
+    let result: EngineResult
+    try {
+      result = this.engine.handle({ type: 'RECOVER_AFTER_RESTART' }, this.now())
+    } catch (err) {
+      this.logger.error({ err }, 'engine.handle threw during RECOVER_AFTER_RESTART')
+      throw err
     }
-    this.dispatch({ type: 'RECOVER_AFTER_RESTART' })
+    if (!result.ok) {
+      this.logger.error({ code: result.error.code, detail: result.error.message }, 'RECOVER_AFTER_RESTART rejected')
+      throw new Error(`RECOVER_AFTER_RESTART rejected: ${result.error.code}`)
+    }
+    this.runEffects(result.effects)
+    this.afterChange()
   }
 
   /** Closes the room: notifies and disconnects everyone, revokes sessions, deletes the snapshot. */
@@ -505,13 +600,13 @@ export class RoomRuntime {
         this.coordinator.handle(effect.target, effect.request)
         return
       case 'REQUEST_SUGGESTIONS':
-        this.loadSuggestions(effect.roundNumber, effect.categoryIds, effect.excludeTrackIds)
+        this.loadSuggestions(effect)
         return
       case 'REQUEST_AUTO_TRACK':
-        this.autoSelectTrack(effect.roundNumber, effect.djId, effect.categoryIds, effect.excludeTrackIds)
+        this.autoSelectTrack(effect)
         return
       case 'PARTICIPANT_REMOVED':
-        this.removeParticipant(effect.playerId, effect.reason)
+        this.removeParticipant(effect.playerId, effect.reason, effect.participantKind ?? 'player')
         return
       case 'GAME_FINISHED':
         this.deps.repository.saveGameResult(this.roomId, effect.results).catch((err: unknown) => {
@@ -524,59 +619,114 @@ export class RoomRuntime {
     }
   }
 
-  private loadSuggestions(roundNumber: number, categoryIds: PublicRoomState['settings']['categoryIds'], excludeTrackIds: string[]): void {
+  private loadSuggestions(request: Extract<EngineEffect, { type: 'REQUEST_SUGGESTIONS' }>): void {
+    const { requestId, roundNumber, categoryIds, excludeTrackIds } = request
     const source = this.engine.getPublicState(this.now()).settings.catalogSource
+    const reply = (tracks: Track[], status: 'ready' | 'empty' | 'error') => {
+      if (!this.isReplyCurrent(request)) return
+      const res = this.dispatch({ type: 'SET_SUGGESTIONS', roundNumber, requestId, tracks, status })
+      if (!res.ok) this.logReplyRejected(request, 'SET_SUGGESTIONS', res.error.code)
+    }
     this.deps.catalog
       .suggest({ roomId: this.roomId, source, categoryIds, excludeTrackIds })
-      .then((tracks) => {
-        if (this.closed) return
-        this.dispatch({ type: 'SET_SUGGESTIONS', roundNumber, tracks, status: tracks.length > 0 ? 'ready' : 'empty' })
-      })
+      .then((tracks) => reply(tracks, tracks.length > 0 ? 'ready' : 'empty'))
       .catch((err: unknown) => {
-        this.logger.warn({ err }, 'suggestions failed')
-        if (this.closed) return
-        this.dispatch({ type: 'SET_SUGGESTIONS', roundNumber, tracks: [], status: 'error' })
+        this.logger.warn({ err, requestId }, 'suggestions failed')
+        reply([], 'error')
       })
   }
 
-  private autoSelectTrack(
-    roundNumber: number,
-    djId: string,
-    categoryIds: PublicRoomState['settings']['categoryIds'],
-    excludeTrackIds: string[],
-  ): void {
+  private autoSelectTrack(request: Extract<EngineEffect, { type: 'REQUEST_AUTO_TRACK' }>): void {
+    const { requestId, roundNumber, djId, categoryIds, excludeTrackIds } = request
     const source = this.engine.getPublicState(this.now()).settings.catalogSource
     const skip = () => {
-      if (this.closed) return
-      const res = this.dispatch({ type: 'SKIP_ROUND', by: 'system' })
-      if (!res.ok) this.logger.warn({ code: res.error.code }, 'system SKIP_ROUND rejected')
+      if (!this.isReplyCurrent(request)) return
+      const res = this.dispatch({ type: 'SKIP_ROUND', by: 'system', requestId })
+      if (!res.ok) this.logReplyRejected(request, 'SKIP_ROUND', res.error.code)
     }
     this.deps.catalog
       .suggest({ roomId: this.roomId, source, categoryIds, excludeTrackIds, limit: 1 })
       .then((tracks) => {
-        if (this.closed) return
+        if (!this.isReplyCurrent(request)) return
         const track = tracks[0]
         if (!track) return skip()
-        const res = this.dispatch({ type: 'SELECT_TRACK', by: djId, roundNumber, track })
-        if (!res.ok && res.error.code !== 'STALE' && res.error.code !== 'INVALID_PHASE') skip()
+        const res = this.dispatch({ type: 'SELECT_TRACK', by: djId, roundNumber, track, requestId })
+        if (res.ok) return
+        this.logReplyRejected(request, 'SELECT_TRACK', res.error.code)
+        // The request is gone (answered, superseded or the phase moved on): nothing to skip.
+        if (res.error.code !== 'STALE' && res.error.code !== 'INVALID_PHASE') skip()
       })
       .catch((err: unknown) => {
-        this.logger.warn({ err }, 'auto track selection failed')
+        this.logger.warn({ err, requestId }, 'auto track selection failed')
         skip()
       })
   }
 
-  private removeParticipant(playerId: string, reason: 'kicked' | 'left'): void {
-    this.deps.sessions.revokeParticipant(this.roomId, playerId)
-    this.coordinator.forgetParticipant(playerId)
-    this.latency.delete(playerId)
-    const conn = this.connections.get(playerId)
+  /** An async catalog reply still belongs to the running game (and the room is open). */
+  private isReplyCurrent(request: AsyncRequestEffect): boolean {
+    if (this.closed) return false
+    const gameNumber = this.engine.getPublicState(this.now()).gameNumber
+    if (gameNumber === request.gameNumber) return true
+    this.logger.debug(
+      { requestId: request.requestId, requestGame: request.gameNumber, gameNumber },
+      'catalog reply for an earlier game dropped',
+    )
+    return false
+  }
+
+  private logReplyRejected(request: AsyncRequestEffect, command: string, code: string): void {
+    // STALE / INVALID_PHASE are expected races (the round moved on before the catalog answered).
+    const expected = code === 'STALE' || code === 'INVALID_PHASE'
+    const fields = { requestId: request.requestId, roundNumber: request.roundNumber, command, code }
+    if (expected) this.logger.debug(fields, 'catalog reply no longer wanted by the engine')
+    else this.logger.warn(fields, 'catalog reply rejected by the engine')
+  }
+
+  private removeParticipant(participantId: string, reason: 'kicked' | 'left', kind: 'player' | 'spectator'): void {
+    if (reason === 'kicked') this.banParticipant(participantId)
+    this.deps.sessions.revokeParticipant(this.roomId, participantId)
+    this.coordinator.forgetParticipant(participantId)
+    this.latency.delete(participantId)
+    if (kind === 'spectator') this.spectatorSeen.delete(participantId)
+    const conn = this.connections.get(participantId)
     if (!conn) return
-    this.connections.delete(playerId)
+    this.connections.delete(participantId)
     if (this.connections.size === 0) this.emptySinceAt = this.now()
     conn.emit('session:ended', { reason })
     // Defer so a pending ack (e.g. for `room:leave`) is delivered before the socket closes.
     setImmediate(() => conn.disconnect())
+  }
+
+  /** Ends a spectator's session (left / expired) and removes it from the engine. */
+  private endSpectatorSession(spectatorId: string, why: 'left' | 'expired'): void {
+    const known = this.spectatorSeen.has(spectatorId) || this.connections.has(spectatorId)
+    this.deps.sessions.revokeParticipant(this.roomId, spectatorId)
+    this.coordinator.forgetParticipant(spectatorId)
+    this.spectatorSeen.delete(spectatorId)
+    // Drop the connection first so its socket's disconnect is not reported as a mere "offline".
+    this.connections.delete(spectatorId)
+    if (this.connections.size === 0 && this.emptySinceAt === null) this.emptySinceAt = this.now()
+    if (this.closed || !known) return
+    const res = this.dispatch({ type: 'SPECTATOR_LEAVE', spectatorId })
+    if (!res.ok) this.logger.debug({ code: res.error.code, why }, 'SPECTATOR_LEAVE rejected')
+  }
+
+  private isSpectator(participantId: string): boolean {
+    if (this.connections.get(participantId)?.role === 'spectator') return true
+    if (this.deps.sessions.sessionsForRoom(this.roomId, 'spectator').some((s) => s.participantId === participantId)) {
+      return true
+    }
+    return this.publicState().spectators?.some((s) => s.id === participantId) ?? false
+  }
+
+  private banParticipant(participantId: string): void {
+    for (const hash of this.deps.sessions.tokenHashesFor(this.roomId, participantId)) {
+      this.bannedTokenHashes.add(hash)
+      if (this.bannedTokenHashes.size > MAX_BANNED_TOKENS) {
+        const oldest = this.bannedTokenHashes.values().next().value
+        if (oldest !== undefined) this.bannedTokenHashes.delete(oldest)
+      }
+    }
   }
 
   private afterChange(): void {
@@ -673,17 +823,29 @@ export class RoomRuntime {
     }
   }
 
+  /**
+   * Settles every deadline strictly earlier than `now`, each at its own time (`tick(deadline)`
+   * processes that deadline and anything it cascades into up to that instant).
+   */
   private processDueDeadlines(now: number): void {
-    const deadline = this.safeNextDeadline()
-    if (deadline == null || deadline > now) return
-    let effects: EngineEffect[]
-    try {
-      effects = this.engine.tick(now)
-    } catch (err) {
-      this.logger.error({ err }, 'engine.tick threw')
-      return
+    let previous: number | null = null
+    for (let i = 0; i < MAX_PRE_TICKS; i++) {
+      const deadline = this.safeNextDeadline()
+      if (deadline == null || deadline >= now) return
+      if (previous !== null && deadline <= previous) {
+        this.logger.error({ deadline }, 'engine did not advance an expired deadline')
+        return
+      }
+      previous = deadline
+      let effects: EngineEffect[]
+      try {
+        effects = this.engine.tick(deadline)
+      } catch (err) {
+        this.logger.error({ err }, 'engine.tick threw')
+        return
+      }
+      this.runEffects(effects)
     }
-    this.runEffects(effects)
   }
 
   private retryTickLater(now: number): void {

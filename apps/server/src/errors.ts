@@ -54,9 +54,12 @@ export function isErrorCode(value: unknown): value is ErrorCode {
   return typeof value === 'string' && (ERROR_CODES as readonly string[]).includes(value)
 }
 
-/** Converts anything thrown into a client-safe ApiError (unknown errors become INTERNAL). */
+/**
+ * Converts anything thrown into a client-safe ApiError (unknown errors become INTERNAL). INTERNAL
+ * never carries a message to clients, whatever its origin: log it server-side instead.
+ */
 export function toApiError(err: unknown): ApiError {
-  if (err instanceof AppError) {
+  if (err instanceof AppError && err.code !== 'INTERNAL') {
     return err.publicMessage ? { code: err.code, message: err.publicMessage } : { code: err.code }
   }
   return { code: 'INTERNAL' }

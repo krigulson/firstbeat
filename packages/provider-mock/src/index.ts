@@ -17,8 +17,8 @@ export {
   DEMO_PLAYBACK_CAPABILITIES,
   DEMO_ROOT_SEMITONE_RANGE,
   createDemoPlaybackAdapter,
+  createDemoSpec,
   demoPlaybackAdapter,
-  deriveDemoSpec,
 } from './playback/demo-adapter'
 export type { DemoPlaybackAdapterOptions } from './playback/demo-adapter'
 export { MANUAL_PLAYBACK_CAPABILITIES, manualPlaybackAdapter } from './playback/manual-adapter'

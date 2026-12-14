@@ -1,7 +1,7 @@
 import type { Logger } from 'pino'
 import type { PlaybackRequest } from '@firstbeat/game-engine'
 import type { PlaybackObservation, ServerPlaybackSession } from '@firstbeat/music-provider'
-import type { PlaybackCommand, PlaybackMode } from '@firstbeat/shared'
+import type { ClientPlaybackSource, PlaybackCommand, PlaybackMode } from '@firstbeat/shared'
 import type { ProviderRegistry } from '../providers/provider-registry'
 
 export type PlaybackTarget = { kind: 'participant'; id: string } | { kind: 'server' }
@@ -11,6 +11,8 @@ export interface PlaybackCoordinatorHost {
   readonly roomId: string
   playbackMode(): PlaybackMode
   currentDjId(): string | null
+  /** Current game number (demo specs are fresh per game and round). */
+  currentGameNumber(): number
   /** Emits a command to one participant's live connection. Returns false if not connected. */
   sendCommand(participantId: string, command: PlaybackCommand): boolean
   /** Forwards an observation from a server-driven provider to the engine (from = 'server'). */
@@ -25,7 +27,11 @@ interface Pending {
 
 /**
  * Routes engine PlaybackRequests to the right provider:
- *  - demo    → ClientPlaybackAdapter builds an opaque synth spec → `playback:command` to the controller
+ *  - demo    → ClientPlaybackAdapter builds an opaque synth spec from fresh randomness (never from the
+ *              track) → `playback:command` to the controller. The spec is cached per (game, round,
+ *              track) so a re-sent prepare (e.g. after a reconnect) plays the same music, while the
+ *              same song in another round, game or room sounds different (no fingerprinting).
+ *              The controller only learns the clip length: `startMs` is always 0.
  *  - manual  → cue (title/artist/start) → `playback:command` ONLY to the round's DJ
  *  - server  → ServerPlaybackSession (Spotify Connect; only when gameplay is enabled)
  */
@@ -33,6 +39,8 @@ export class PlaybackCoordinator {
   private readonly pending = new Map<string, Pending>()
   private readonly connecting = new Map<string, number>()
   private sendSeq = 0
+  /** Demo source of the current (game, round, track); only one is ever needed at a time. */
+  private demoSource: { key: string; source: ClientPlaybackSource } | null = null
   private serverSession: ServerPlaybackSession | null = null
   private disposed = false
 
@@ -83,6 +91,7 @@ export class PlaybackCoordinator {
   async dispose(): Promise<void> {
     this.disposed = true
     this.pending.clear()
+    this.demoSource = null
     const session = this.serverSession
     this.serverSession = null
     if (session) {
@@ -113,7 +122,8 @@ export class PlaybackCoordinator {
           return { ...base, action: 'prepare', source: this.providers.manualAdapter.buildSource(request.track, request.clip), clip }
         }
         if (mode === 'demo') {
-          return { ...base, action: 'prepare', source: this.providers.demoAdapter.buildSource(request.track, request.clip), clip }
+          // The synth needs no offset into the recording; the real start would leak track info.
+          return { ...base, action: 'prepare', source: this.demoSourceFor(request), clip: { startMs: 0, durationMs: clip.durationMs } }
         }
         this.logger.error({ roomId: this.host.roomId, mode }, 'client prepare requested for a server-driven mode')
         return null
@@ -125,6 +135,15 @@ export class PlaybackCoordinator {
       case 'stop':
         return { ...base, action: request.action }
     }
+  }
+
+  private demoSourceFor(request: Extract<PlaybackRequest, { action: 'prepare' }>): ClientPlaybackSource {
+    // Server-side cache key only; the track id never leaves the server.
+    const key = JSON.stringify([this.host.currentGameNumber(), request.roundNumber, request.track.id])
+    if (this.demoSource?.key !== key) {
+      this.demoSource = { key, source: this.providers.demoAdapter.buildSource(request.track, request.clip) }
+    }
+    return this.demoSource.source
   }
 
   private handleServer(request: PlaybackRequest): void {

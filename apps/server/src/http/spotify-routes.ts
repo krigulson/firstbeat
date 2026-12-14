@@ -1,4 +1,5 @@
-import type { FastifyInstance, FastifyReply } from 'fastify'
+import { createHash, timingSafeEqual } from 'node:crypto'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { AppError } from '../errors'
 import type { ProviderRegistry } from '../providers/provider-registry'
@@ -30,6 +31,21 @@ const callbackQuerySchema = z.object({
 const ROOM_KEY_PREFIX = 'room:'
 
 /**
+ * OAuth `state` browser binding (login-CSRF protection): /authorize stores the state in an HttpOnly
+ * cookie of the browser that started the flow, and the callback only completes when that browser
+ * presents the same state. Otherwise a victim tricked into opening someone else's authorize URL
+ * would connect THEIR Spotify account to the attacker's room.
+ *
+ * The cookie is scoped to the callback path. Note: SPOTIFY_REDIRECT_URI must use the same host
+ * name as the web app (cookies are per host, not per port), e.g. both `localhost` or both
+ * `127.0.0.1`.
+ */
+export const OAUTH_STATE_COOKIE = 'fb_spotify_oauth'
+const CALLBACK_PATH = '/api/spotify/callback'
+/** Matches the auth provider's state lifetime (AUTH_STATE_TTL_MS, 10 minutes). */
+const OAUTH_STATE_COOKIE_MAX_AGE_SEC = 600
+
+/**
  * Spotify OAuth routes. Gated: unless SPOTIFY_GAMEPLAY_ENABLED=true and credentials are
  * configured, every route answers 403 PROVIDER_UNAVAILABLE with the policy note.
  */
@@ -55,17 +71,25 @@ export async function registerSpotifyRoutes(app: FastifyInstance, deps: SpotifyR
     return room
   }
 
-  app.post('/api/spotify/authorize', async (request) => {
+  app.post('/api/spotify/authorize', async (request, reply) => {
     const auth = requireEnabled()
     const room = requireHost(requireBearerSession(request, sessions))
-    const { authorizeUrl } = await auth.startAuthorization(spotify.sessionKeyForRoom(room.roomId))
+    const { authorizeUrl, state } = await auth.startAuthorization(spotify.sessionKeyForRoom(room.roomId))
+    reply.header('set-cookie', stateCookie(request, state, OAUTH_STATE_COOKIE_MAX_AGE_SEC))
     return { authorizeUrl }
   })
 
   app.get('/api/spotify/callback', async (request, reply) => {
     const auth = requireEnabled()
+    const bound = readCookie(request.headers.cookie, OAUTH_STATE_COOKIE)
+    // Single use either way: clear the binding cookie.
+    reply.header('set-cookie', stateCookie(request, '', 0))
     const query = callbackQuerySchema.safeParse(request.query)
     if (!query.success || query.data.error || !query.data.code || !query.data.state) {
+      return redirectToApp(reply, deps.appBaseUrl, null, 'error')
+    }
+    if (bound === null || !sameSecret(bound, query.data.state)) {
+      request.log.warn('spotify callback rejected: OAuth state not bound to this browser')
       return redirectToApp(reply, deps.appBaseUrl, null, 'error')
     }
     let roomCode: string | null = null
@@ -101,6 +125,41 @@ export async function registerSpotifyRoutes(app: FastifyInstance, deps: SpotifyR
     await room.refreshProviderStatus()
     return { ok: true as const }
   })
+}
+
+function stateCookie(request: FastifyRequest, value: string, maxAgeSec: number): string {
+  const parts = [
+    `${OAUTH_STATE_COOKIE}=${encodeURIComponent(value)}`,
+    `Path=${CALLBACK_PATH}`,
+    `Max-Age=${maxAgeSec}`,
+    'HttpOnly',
+    'SameSite=Lax',
+  ]
+  // `request.protocol` honours X-Forwarded-Proto only from trusted proxies (TRUST_PROXY).
+  if (request.protocol === 'https') parts.push('Secure')
+  return parts.join('; ')
+}
+
+function readCookie(header: string | undefined, name: string): string | null {
+  if (!header) return null
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=')
+    if (eq === -1 || part.slice(0, eq).trim() !== name) continue
+    try {
+      const value = decodeURIComponent(part.slice(eq + 1).trim())
+      return value.length > 0 ? value : null
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+/** Constant-time comparison (digests have equal length whatever the inputs). */
+function sameSecret(a: string, b: string): boolean {
+  const da = createHash('sha256').update(a, 'utf8').digest()
+  const db = createHash('sha256').update(b, 'utf8').digest()
+  return timingSafeEqual(da, db)
 }
 
 function redirectToApp(reply: FastifyReply, base: string, roomCode: string | null, result: 'connected' | 'error') {

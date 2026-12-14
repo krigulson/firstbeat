@@ -1,6 +1,7 @@
 import cors from '@fastify/cors'
 import helmet from '@fastify/helmet'
 import rateLimit from '@fastify/rate-limit'
+import type { IncomingMessage } from 'node:http'
 import Fastify, { type FastifyBaseLogger, type FastifyError, type FastifyInstance } from 'fastify'
 import type { Logger } from 'pino'
 import { Server } from 'socket.io'
@@ -21,6 +22,7 @@ import { createDefaultProviders } from './providers/default-providers'
 import type { ProviderRegistry } from './providers/provider-registry'
 import { RoomRegistry } from './rooms/room-registry'
 import type { EngineFactory } from './rooms/types'
+import { clientKey, compileTrustProxy } from './security/client-ip'
 import { SessionStore } from './sessions/session-store'
 
 /** Overridable collaborators (tests inject fakes / a manual clock). */
@@ -54,10 +56,34 @@ export interface FirstbeatServer {
   close(): Promise<void>
 }
 
-/** Fastify's typings lack hop counts; proxy-addr semantics: trust the first `n` hops. */
-function toFastifyTrustProxy(value: ServerConfig['trustProxy']): boolean | string[] | ((addr: string, hop: number) => boolean) {
-  if (typeof value === 'number') return (_addr, hop) => hop < value
-  return value
+/** ws:/wss: equivalents of the configured web origins (Socket.IO from a separately served SPA). */
+function websocketOrigins(origins: readonly string[]): string[] {
+  const out = new Set<string>()
+  for (const origin of origins) {
+    try {
+      const url = new URL(origin)
+      if (url.protocol === 'https:') out.add(`wss://${url.host}`)
+      else if (url.protocol === 'http:') out.add(`ws://${url.host}`)
+    } catch {
+      // origins are validated by the config schema
+    }
+  }
+  return [...out]
+}
+
+/** host[:port] (name, IPv4 or bracketed IPv6) — anything else is never reflected into the CSP. */
+const SAFE_HOST = /^(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/
+
+/**
+ * CSP source for WebSockets to the host that served the page. Modern browsers match ws:/wss: with
+ * 'self'; older WebKit does not, and players join home servers via changing LAN addresses, so the
+ * page's own host is added explicitly (strictly validated; a bad Host header yields 'self').
+ */
+function sameHostWebSocket(scheme: 'ws' | 'wss') {
+  return (req: IncomingMessage): string => {
+    const host = req.headers.host
+    return typeof host === 'string' && SAFE_HOST.test(host) ? `${scheme}://${host}` : "'self'"
+  }
 }
 
 /** Max JSON body (profiles, settings): generous, but bounded. */
@@ -78,9 +104,11 @@ export async function buildServer(config: ServerConfig, deps: ServerDeps = {}): 
   const engineFactory: EngineFactory = deps.engineFactory ?? { create: createRoomEngine, restore: restoreRoomEngine }
 
   const loggerInstance: FastifyBaseLogger = logger
+  // One compiled trust function for HTTP (request.ip / protocol) and the Socket.IO handshake.
+  const trustProxy = compileTrustProxy(config.trustProxy)
   const fastify: FastifyInstance = Fastify({
     loggerInstance,
-    trustProxy: toFastifyTrustProxy(config.trustProxy),
+    trustProxy: config.trustProxy === false ? false : trustProxy,
     bodyLimit: BODY_LIMIT_BYTES,
   })
 
@@ -92,7 +120,7 @@ export async function buildServer(config: ServerConfig, deps: ServerDeps = {}): 
     pingTimeout: deps.pingTimeoutMs ?? 8_000,
   })
 
-  const sessions = new SessionStore(repository, logger)
+  const sessions = new SessionStore(repository, logger, () => clock.now())
   const catalog = new CatalogService(providers)
   const registry = new RoomRegistry({
     engineFactory,
@@ -109,12 +137,14 @@ export async function buildServer(config: ServerConfig, deps: ServerDeps = {}): 
     }),
     timing: config.timing,
     maxRooms: config.maxRooms,
+    maxRoomsPerCreator: config.maxRoomsPerIp,
     emptyRoomTtlMs: config.emptyRoomTtlMs,
+    unclaimedRoomTtlMs: config.unclaimedRoomTtlMs,
     persistDebounceMs: deps.persistDebounceMs ?? 500,
   })
   await registry.restore()
 
-  attachSocketGateway(io, { registry, sessions, clock, logger })
+  attachSocketGateway(io, { registry, sessions, clock, logger, trustProxy, maxSocketsPerIp: config.maxSocketsPerIp })
 
   // ── HTTP hardening ──
   await fastify.register(helmet, {
@@ -127,7 +157,13 @@ export async function buildServer(config: ServerConfig, deps: ServerDeps = {}): 
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:', ...(providers.spotify.gameplayEnabled ? ['https://i.scdn.co'] : [])],
         fontSrc: ["'self'", 'data:'],
-        connectSrc: ["'self'", 'ws:', 'wss:'],
+        // Only this server (+ the configured web origins), never arbitrary ws:/wss: hosts.
+        connectSrc: [
+          "'self'",
+          sameHostWebSocket('ws'),
+          sameHostWebSocket('wss'),
+          ...websocketOrigins([...config.webOrigins, ...(config.publicUrl ? [config.publicUrl] : [])]),
+        ],
         mediaSrc: ["'self'", 'blob:', 'data:'],
         workerSrc: ["'self'", 'blob:'],
         manifestSrc: ["'self'"],
@@ -137,6 +173,16 @@ export async function buildServer(config: ServerConfig, deps: ServerDeps = {}): 
       },
     },
     crossOriginEmbedderPolicy: false,
+    // COOP and Origin-Agent-Cluster are only honoured in secure contexts; on plain HTTP via a LAN
+    // address (how friends join a home server) browsers log a console error/warning for each page.
+    // Both are added below for HTTPS requests only.
+    crossOriginOpenerPolicy: false,
+    originAgentCluster: false,
+  })
+  fastify.addHook('onRequest', async (request, reply) => {
+    if (request.protocol !== 'https') return
+    reply.header('Cross-Origin-Opener-Policy', 'same-origin')
+    reply.header('Origin-Agent-Cluster', '?1')
   })
   await fastify.register(cors, {
     origin: config.webOrigins,
@@ -149,6 +195,7 @@ export async function buildServer(config: ServerConfig, deps: ServerDeps = {}): 
     global: true,
     max: API_REQUESTS_PER_MINUTE,
     timeWindow: 60_000,
+    keyGenerator: (request) => clientKey(request.ip),
     allowList: (request) => !(stripQuery(request.url) ?? '').startsWith('/api/'),
     errorResponseBuilder: (_request, context) =>
       Object.assign(new AppError('RATE_LIMITED'), { statusCode: context.statusCode }),
@@ -156,6 +203,7 @@ export async function buildServer(config: ServerConfig, deps: ServerDeps = {}): 
 
   fastify.setErrorHandler((error: FastifyError | AppError, request, reply) => {
     if (error instanceof AppError) {
+      if (error.code === 'INTERNAL') request.log.error({ detail: error.publicMessage }, 'request failed (internal)')
       const status = 'statusCode' in error && typeof error.statusCode === 'number' ? error.statusCode : httpStatusFor(error.code)
       return reply.code(status).send({ error: toApiError(error) })
     }
@@ -174,7 +222,9 @@ export async function buildServer(config: ServerConfig, deps: ServerDeps = {}): 
     sessions,
     providers,
     repository,
+    clock,
     roomEntryPerMinute: deps.roomEntryPerMinute ?? config.roomEntryPerMinute,
+    failedLookupsPerMinute: config.failedLookupsPerMinute,
   })
   await registerSpotifyRoutes(fastify, {
     registry,
