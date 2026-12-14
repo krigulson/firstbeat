@@ -57,7 +57,7 @@ _Last updated: 2026-12-14 (Phase 5 complete — initial release candidate)_
 ## Independent reviews
 
 Two independent reviews (game logic & races; security & privacy) reported 21 verified findings
-(2 high + 1 high, 6 medium, the rest low). All were fixed with regression tests (engine: 30 new tests,
+(3 high, 6 medium, the rest low). All were fixed with regression tests (engine: 30 new tests,
 server: 25 new hardening tests). Highlights: buzz-ledger DoS while paused, restart fast-forward through
 downtime, back-dated DJ grace timers, demo synth spec fingerprinting tracks, per-IP room exhaustion,
 spoofable X-Forwarded-For with `TRUST_PROXY=true`.
