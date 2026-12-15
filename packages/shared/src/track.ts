@@ -10,6 +10,7 @@ export type YearSource =
   | 'curated' // hand-verified original release year in the built-in catalog
   | 'provider_original' // provider explicitly exposes an original-release date
   | 'provider_release_date' // provider's release date of THIS release (may be a remaster/compilation)
+  | 'reference_database' // first release of the recording in a public reference database (MusicBrainz)
   | 'user_entered' // typed by the DJ for a custom track
   | 'unknown'
 

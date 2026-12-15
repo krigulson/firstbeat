@@ -16,7 +16,7 @@ import { KeyedRateLimiter } from '../src/security/ip-rate-limiter'
 import { TokenBucket } from '../src/security/token-bucket'
 import { generateRoomCode, generateSessionToken, hashToken } from '../src/security/tokens'
 import { isSpaRoute } from '../src/http/static-files'
-import { FAKE_TRACKS, createFakeCatalog, createFakeProviders } from './helpers/fake-providers'
+import { FAKE_TRACKS, createFakeCatalog, createFakeProviders, makeTrack } from './helpers/fake-providers'
 
 const silent = pino({ level: 'silent' })
 
@@ -381,17 +381,90 @@ describe('PlaybackCoordinator', () => {
 })
 
 describe('default providers (S6)', () => {
-  it('forgets a room’s Spotify tokens when the room closes', async () => {
+  it('keeps the server’s Spotify account when a room closes, and shares it between rooms (D-022)', async () => {
     const config = loadConfig({
+      NODE_ENV: 'test',
       SPOTIFY_GAMEPLAY_ENABLED: 'true',
       SPOTIFY_CLIENT_ID: '0123456789abcdef0123456789abcdef',
       SPOTIFY_REDIRECT_URI: 'https://firstbeat.example/api/spotify/callback',
     })
+    expect(config.spotifyTokenFile).toBeNull() // tests never touch ~/.firstbeat
+    expect(loadConfig({ NODE_ENV: 'production', FIRSTBEAT_DATA_DIR: '/tmp/fb-data' }).spotifyTokenFile).toBe('/tmp/fb-data/spotify.json')
     const providers = createDefaultProviders(config, silent)
     const auth = providers.spotify.auth!
     const disconnect = vi.spyOn(auth, 'disconnect')
     providers.forgetRoom?.('room-1')
-    expect(disconnect).toHaveBeenCalledWith('room:room-1')
-    await Promise.resolve()
+    expect(disconnect).not.toHaveBeenCalled()
+    expect(providers.spotify.sessionKeyForRoom('room-1')).toBe(providers.spotify.accountKey())
+    expect(providers.spotify.sessionKeyForRoom('room-2')).toBe(providers.spotify.accountKey())
+  })
+})
+
+describe('original release years from MusicBrainz (D-015)', () => {
+  const spotifyTrack = makeTrack(1, {
+    id: 'spotify:4u7EnebtmKWzUH433cf5Qv',
+    provider: 'spotify',
+    title: 'Bohemian Rhapsody - Remastered 2011',
+    artists: ['Queen'],
+    originalYear: 2011,
+    yearSource: 'provider_release_date',
+    yearReliability: 'approximate',
+  })
+
+  it('replaces the album year of a Spotify track with the first release', async () => {
+    const calls: Array<[string, readonly string[]]> = []
+    const providers = {
+      ...createFakeProviders(),
+      originalYears: {
+        originalYear: async (title: string, artists: readonly string[]) => {
+          calls.push([title, artists])
+          return 1975
+        },
+      },
+    }
+    const service = new CatalogService(providers)
+    expect(await service.withOriginalYear(spotifyTrack)).toMatchObject({
+      originalYear: 1975,
+      yearSource: 'reference_database',
+      yearReliability: 'reliable',
+    })
+    expect(calls).toEqual([['Bohemian Rhapsody - Remastered 2011', ['Queen']]])
+    // Curated built-in and DJ-entered years are never touched.
+    const builtin = makeTrack(2)
+    expect(await service.withOriginalYear(builtin)).toBe(builtin)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('keeps the provider year when the lookup fails, finds nothing or is too slow', async () => {
+    const make = (originalYear: () => Promise<number | null>) =>
+      new CatalogService({ ...createFakeProviders(), originalYears: { originalYear } })
+    expect(await make(async () => null).withOriginalYear(spotifyTrack)).toBe(spotifyTrack)
+    expect(await make(() => Promise.reject(new Error('down'))).withOriginalYear(spotifyTrack)).toBe(spotifyTrack)
+    const slow = make(() => new Promise((resolve) => setTimeout(() => resolve(1975), 200)))
+    expect(await slow.withOriginalYear(spotifyTrack, 20)).toBe(spotifyTrack)
+    expect(await new CatalogService(createFakeProviders()).withOriginalYear(spotifyTrack)).toBe(spotifyTrack)
+  })
+
+  it('is configurable and on by default', () => {
+    expect(loadConfig({}).musicBrainz).toEqual({ enabled: true, userAgent: 'FIRSTBEAT/0.1 ( private hobby project )' })
+    expect(loadConfig({ MUSICBRAINZ_ENABLED: 'false' }).musicBrainz.enabled).toBe(false)
+  })
+})
+
+describe('local machine detection', async () => {
+  const { isServerMachine, lanOrigins, localAddresses } = await import('../src/http/local-machine')
+  it('recognizes loopback and this computer\'s own addresses, not other devices', () => {
+    expect(isServerMachine('127.0.0.1')).toBe(true)
+    expect(isServerMachine('::1')).toBe(true)
+    expect(isServerMachine('::ffff:127.0.0.1')).toBe(true)
+    for (const own of localAddresses()) expect(isServerMachine(own), own).toBe(true)
+    expect(isServerMachine('203.0.113.77')).toBe(false) // TEST-NET-3, never a local interface
+  })
+
+  it('builds LAN origins without loopback addresses', () => {
+    for (const o of lanOrigins(3001)) {
+      expect(o).toMatch(/^http:\/\/\d+\.\d+\.\d+\.\d+:3001$/)
+      expect(o).not.toContain('127.0.0.1')
+    }
   })
 })

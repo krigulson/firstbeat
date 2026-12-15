@@ -204,7 +204,7 @@ function djState(s: EngineState, round: RoundState, now: number): PrivateDjState
     roundNumber: round.number,
     suggestions: round.suggestions.map(toTrackCandidate),
     suggestionsStatus: round.suggestionsStatus,
-    customEntryAllowed: s.settings.playbackMode === 'manual' || s.settings.categoryIds.includes('custom'),
+    customEntryAllowed: s.settings.playbackMode !== 'demo' || s.settings.categoryIds.includes('custom'),
     selectedTrack: round.track ? toTrackCandidate(round.track) : null,
     clip: round.clip ? { ...round.clip } : null,
     reviews,

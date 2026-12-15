@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { TimingConfig } from '@firstbeat/shared'
@@ -84,6 +85,9 @@ const trustProxy = z
     return entries
   })
 
+/** MusicBrainz asks for an identifying User-Agent; no personal contact details by default. */
+export const DEFAULT_MUSICBRAINZ_USER_AGENT = 'FIRSTBEAT/0.1 ( private hobby project )'
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().int().min(0).max(65_535).default(3001),
@@ -105,6 +109,12 @@ const envSchema = z.object({
     .min(1)
     .max(1_000_000)
     .default(DEFAULT_FAILED_LOOKUPS_PER_MINUTE),
+  MUSICBRAINZ_ENABLED: booleanFlag.default(true),
+  /** "Show on TV" for LG webOS TVs on the home network (off in tests). */
+  TV_CONTROL_ENABLED: booleanFlag.optional(),
+  /** Where local state lives (paired TVs). Default ~/.firstbeat — outside the repository. */
+  FIRSTBEAT_DATA_DIR: z.string().trim().min(1).optional(),
+  MUSICBRAINZ_USER_AGENT: z.string().trim().min(3).max(200).default(DEFAULT_MUSICBRAINZ_USER_AGENT),
 })
 
 export interface ServerConfig {
@@ -135,6 +145,15 @@ export interface ServerConfig {
   emptyRoomTtlMs: number
   /** TTL for rooms that never had a socket attached. */
   unclaimedRoomTtlMs: number
+  /**
+   * Original release years from MusicBrainz for tracks whose provider only knows an album date
+   * (Spotify). Sends only song title + artist to musicbrainz.org.
+   */
+  musicBrainz: { enabled: boolean; userAgent: string }
+  /** LG webOS "show on TV"; pairing keys are stored in `pairingFile` (mode 0600). */
+  tvControl: { enabled: boolean; pairingFile: string }
+  /** Where the server's Spotify account tokens are kept (mode 0600); null = memory only (tests). */
+  spotifyTokenFile: string | null
   /** SPOTIFY_* variables, parsed by `@firstbeat/provider-spotify` (loadSpotifyConfig). */
   spotifyEnv: Env
 }
@@ -165,6 +184,7 @@ export function loadConfig(env: Env = process.env): ServerConfig {
   }
   const e = parsed.data
   const webDistDir = e.WEB_DIST_DIR ? resolve(e.WEB_DIST_DIR) : defaultWebDistDir()
+  const dataDir = e.FIRSTBEAT_DATA_DIR ? resolve(e.FIRSTBEAT_DATA_DIR) : join(homedir(), '.firstbeat')
   return {
     nodeEnv: e.NODE_ENV,
     port: e.PORT,
@@ -184,6 +204,12 @@ export function loadConfig(env: Env = process.env): ServerConfig {
     failedLookupsPerMinute: e.RATE_LIMIT_FAILED_LOOKUPS_PER_MINUTE,
     emptyRoomTtlMs: TIMING.emptyRoomTtlMs,
     unclaimedRoomTtlMs: UNCLAIMED_ROOM_TTL_MS,
+    musicBrainz: { enabled: e.MUSICBRAINZ_ENABLED, userAgent: e.MUSICBRAINZ_USER_AGENT },
+    tvControl: {
+      enabled: e.TV_CONTROL_ENABLED ?? e.NODE_ENV !== 'test',
+      pairingFile: join(dataDir, 'tvs.json'),
+    },
+    spotifyTokenFile: e.NODE_ENV === 'test' ? null : join(dataDir, 'spotify.json'),
     spotifyEnv: Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith('SPOTIFY_'))),
   }
 }

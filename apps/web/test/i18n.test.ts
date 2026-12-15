@@ -71,7 +71,7 @@ describe('i18n catalogs', () => {
 describe('error + provider reason mapping', () => {
   it('maps error codes to localized text', () => {
     setLocale('et')
-    expect(errorMessage('NOT_HOST')).toBe('Seda saab teha ainult host.')
+    expect(errorMessage('NOT_HOST')).toBe('Seda saab teha ainult mängujuht.')
     expect(errorMessage('NOT_ENOUGH_PLAYERS')).toContain('2')
     setLocale('en')
     expect(errorMessage('ROOM_NOT_FOUND')).toBe('Room not found. Check the code.')
@@ -83,5 +83,24 @@ describe('error + provider reason mapping', () => {
     expect(providerReasonMessage('not_configured')).toBe(et.providerReasons.not_configured)
     expect(providerReasonMessage('something_new')).toBe(et.providerReasons.unknown)
     expect(providerReasonMessage(null)).toBe(et.providerReasons.unknown)
+  })
+})
+
+describe('Estonian wording (owner review)', () => {
+  it('uses Estonian words, correct number forms and Estonian quotes', () => {
+    setLocale('et')
+    const t = i18n.global.t
+    expect(et.common.leaderboard).toBe('Edetabel')
+    expect(et.leaderboard.title).toBe('Edetabel')
+    expect(et.criteria.artist).toBe('Esitaja')
+    expect(t('dj.pointsEarned', { n: 1 }, 1)).toBe('+1 punkt!')
+    expect(t('dj.pointsEarned', { n: 3 }, 3)).toBe('+3 punkti!')
+    expect(t('results.streakRounds', { n: 1 }, 1)).toBe('1 voor')
+    expect(t('results.streakRounds', { n: 4 }, 4)).toBe('4 vooru')
+    const values: string[] = []
+    const collect = (tree: Tree) => Object.values(tree).forEach((v) => (typeof v === 'string' ? values.push(v) : collect(v)))
+    collect(et as Tree)
+    const all = values.join('\n')
+    for (const word of ['Liiderbord', 'liiderbord', '”', 'lobby', 'host']) expect(all, word).not.toContain(word)
   })
 })

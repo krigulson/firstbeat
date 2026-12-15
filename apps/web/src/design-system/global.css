@@ -16,6 +16,7 @@ html {
 
 body {
   margin: 0;
+  min-height: 100vh;
   min-height: 100dvh;
   font-family: var(--fb-font-body);
   font-size: var(--fb-text-md);
@@ -35,6 +36,7 @@ body {
 }
 
 #app {
+  min-height: 100vh;
   min-height: 100dvh;
 }
 
@@ -124,6 +126,7 @@ ol {
 .fb-page {
   width: 100%;
   max-width: var(--fb-page-max);
+  min-height: 100vh;
   min-height: 100dvh;
   margin: 0 auto;
   padding: calc(var(--fb-safe-top) + var(--fb-space-4)) calc(var(--fb-safe-right) + var(--fb-space-5))
@@ -250,4 +253,29 @@ ol {
   .fb-screen-leave-to {
     transform: none;
   }
+}
+
+/*
+ * Lite effects (lib/effects.ts): for smart-TV browsers with weak GPUs. No blur, backdrop blur, masks
+ * or endless animations — those are re-composited every frame and make the TV lag behind the game.
+ */
+.fb-lite *,
+.fb-lite *::before,
+.fb-lite *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  filter: none !important;
+}
+.fb-lite .fb-viz__sweep,
+.fb-lite .fb-viz__beams {
+  display: none !important;
+}
+.fb-lite .fb-eq {
+  -webkit-mask: none !important;
+  mask: none !important;
+}
+.fb-lite .fb-eq__bar,
+.fb-lite .fb-viz__bar,
+.fb-lite .fb-tvview__loading svg {
+  animation: none !important;
 }

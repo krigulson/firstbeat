@@ -2,7 +2,7 @@ import type { PlaybackObservation } from '@firstbeat/music-provider'
 import type { ClipWindow, Track } from '@firstbeat/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { createSpotifyPlaybackProvider, parseSpotifyTrack } from '../src'
-import type { SpotifyAccessTokenSource } from '../src'
+import type { SpotifyAccessTokenSource, SpotifyCallFailure } from '../src'
 import {
   FakeFetch,
   ManualClock,
@@ -47,6 +47,7 @@ function setup(
   const fake = new FakeFetch()
   const clock = new ManualClock()
   const reports: PlaybackObservation[] = []
+  const failures: SpotifyCallFailure[] = []
   const provider = createSpotifyPlaybackProvider({
     config: enabledConfig(),
     tokensForRoom: () => (options.tokens === undefined ? staticTokens('token-1') : options.tokens),
@@ -54,11 +55,12 @@ function setup(
     now: clock.now,
     sleep: clock.sleep,
     preferredDeviceName: options.preferredDeviceName,
+    onError: (f) => failures.push(f),
     confirmTimeoutMs: 2_000,
     pollIntervalMs: 500,
   })
   const session = provider.createSession({ roomId: 'room-1', report: (o) => reports.push(o) })
-  return { fake, clock, reports, provider, session }
+  return { fake, clock, reports, failures, provider, session }
 }
 
 async function prepared(ctx: ReturnType<typeof setup>) {
@@ -106,23 +108,83 @@ describe('Spotify playback session', () => {
     ])
   })
 
-  it('prepare rejects non-Spotify tracks and reports missing devices', async () => {
+  it('prepare rejects non-Spotify tracks without a Spotify match and reports missing devices', async () => {
     const ctx = setup()
     const builtin: Track = { ...TRACK, id: 'builtin:x', provider: 'builtin' }
+    ctx.fake.on('GET', `${API}/search`, () =>
+      json(200, { tracks: { items: [spotifyTrackJson({ name: 'Another One Bites the Dust' })] } }),
+    )
     await ctx.session.prepare('c1', 1, builtin, CLIP)
     expect(ctx.reports).toEqual([
       { commandId: 'c1', roundNumber: 1, status: 'error', errorCode: 'unsupported_track' },
     ])
-    expect(ctx.fake.calls).toHaveLength(0)
+    // Two search attempts (free text, then field filters); never a device or player call.
+    expect(ctx.fake.calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual([
+      'GET /v1/search',
+      'GET /v1/search',
+    ])
+    ctx.fake.calls.length = 0
 
     ctx.fake.on('GET', `${API}/me/player/devices`, () => devices())
     await ctx.session.prepare('c2', 1, TRACK, CLIP)
+    expect(ctx.fake.calls.map((c) => c.url.pathname)).toEqual(['/v1/me/player/devices'])
     expect(ctx.reports[1]).toEqual({
       commandId: 'c2',
       roundNumber: 1,
       status: 'error',
       errorCode: 'no_device',
     })
+  })
+
+  it('finds the Spotify recording of a built-in track and keeps the clip inside it', async () => {
+    const ctx = setup()
+    const builtin: Track = {
+      ...TRACK,
+      id: 'builtin:queen-bohemian-rhapsody',
+      provider: 'builtin',
+      providerTrackId: 'queen-bohemian-rhapsody',
+      title: 'Bohemian Rhapsody',
+      titleAliases: [],
+      durationMs: 600_000, // catalog estimate, longer than the recording
+    }
+    const live = spotifyTrackJson({ id: 'LiveLiveLiveLiveLive01', name: 'Bohemian Rhapsody - Live Aid' })
+    const studio = spotifyTrackJson({ duration_ms: 70_000 })
+    ctx.fake.on('GET', `${API}/search`, () => json(200, { tracks: { items: [live, studio] } }))
+    ctx.fake.on('GET', `${API}/me/player/devices`, () => devices(phone))
+    await ctx.session.prepare('c1', 1, builtin, CLIP)
+    expect(ctx.reports).toEqual([{ commandId: 'c1', roundNumber: 1, status: 'ready' }])
+    const [search] = ctx.fake.calledWith('GET', `${API}/search`)
+    expect(search!.url.searchParams.get('q')).toBe('Bohemian Rhapsody Queen')
+    // market=from_token is refused for our scopes (403 Insufficient client scope).
+    expect(search!.url.searchParams.has('market')).toBe(false)
+
+    ctx.fake.on('PUT', `${API}/me/player/play`, () => noContent())
+    ctx.fake.on('GET', `${API}/me/player`, () => player(true, 57_000))
+    await ctx.session.play('c2', 1, ctx.clock.time, 0)
+    const [put] = ctx.fake.calledWith('PUT', `${API}/me/player/play`)
+    // The studio recording (not the live one); clip moved from 60 s to 70 - 10 - 3 = 57 s.
+    expect(JSON.parse(put!.body!)).toEqual({ uris: [URI], position_ms: 57_000 })
+    expect(ctx.reports.at(-1)).toMatchObject({ status: 'playing', positionMs: 0 })
+
+    // The match is cached for the session: preparing again does not search again.
+    await ctx.session.prepare('c3', 2, builtin, CLIP)
+    expect(ctx.fake.calledWith('GET', `${API}/search`)).toHaveLength(1)
+  })
+
+  it('does not fall back to another device when the picked one is gone', async () => {
+    const fake = new FakeFetch()
+    const reports: PlaybackObservation[] = []
+    const provider = createSpotifyPlaybackProvider({
+      config: enabledConfig(),
+      tokensForRoom: () => staticTokens('token-1'),
+      preferredDeviceIdForRoom: () => 'dev-tv-asleep',
+      fetch: fake.fetch,
+    })
+    const session = provider.createSession({ roomId: 'room-1', report: (o) => reports.push(o) })
+    fake.on('GET', `${API}/me/player/devices`, () => devices(speaker, phone))
+    await session.prepare('c1', 1, TRACK, CLIP)
+    expect(reports).toEqual([{ commandId: 'c1', roundNumber: 1, status: 'error', errorCode: 'picked_device_missing' }])
+    expect(fake.calledWith('PUT', `${API}/me/player/play`)).toHaveLength(0)
   })
 
   it('reports not_authorized when the room has no connected account', async () => {
@@ -158,6 +220,33 @@ describe('Spotify playback session', () => {
     })
   })
 
+  it('seeks to the clip when the device ignored position_ms and started from the beginning', async () => {
+    const ctx = setup({ preferredDeviceName: 'Living Room' })
+    await prepared(ctx)
+    ctx.fake.on('PUT', `${API}/me/player/play`, () => noContent())
+    ctx.fake.on('PUT', `${API}/me/player/seek`, () => noContent())
+    ctx.fake.on(
+      'GET',
+      `${API}/me/player`,
+      () => player(true, 400), // started at 0:00 despite position_ms
+      () => player(true, 60_300), // after the seek
+    )
+    await ctx.session.play('c2', 1, ctx.clock.time, 0)
+    const [seek] = ctx.fake.calledWith('PUT', `${API}/me/player/seek`)
+    expect(seek!.url.searchParams.get('position_ms')).toBe('60000')
+    expect(seek!.url.searchParams.get('device_id')).toBe('dev-speaker')
+    expect(ctx.reports.at(-1)).toEqual({ commandId: 'c2', roundNumber: 1, status: 'playing', positionMs: 300 })
+  })
+
+  it('does not seek when the device started at the clip position', async () => {
+    const ctx = setup()
+    await prepared(ctx)
+    ctx.fake.on('PUT', `${API}/me/player/play`, () => noContent())
+    ctx.fake.on('GET', `${API}/me/player`, () => player(true, 60_200))
+    await ctx.session.play('c2', 1, ctx.clock.time, 0)
+    expect(ctx.fake.calledWith('PUT', `${API}/me/player/seek`)).toHaveLength(0)
+  })
+
   it('never reports playing when the player does not confirm it', async () => {
     const ctx = setup()
     await prepared(ctx)
@@ -187,7 +276,8 @@ describe('Spotify playback session', () => {
         'no_device',
       ],
       [() => json(429, {}, { 'Retry-After': '60' }), 'rate_limited'],
-      [() => json(500, {}), 'provider_error'],
+      [() => json(500, {}), 'spotify_unavailable'],
+      [() => json(418, {}), 'provider_error'],
     ]
     for (const [response, code] of cases) {
       const ctx = setup()
@@ -201,6 +291,39 @@ describe('Spotify playback session', () => {
         errorCode: code,
       })
     }
+  })
+
+  it('maps 403, 400, 5xx and network failures to specific codes and reports the details', async () => {
+    const ctx = setup()
+    const forbidden = () =>
+      json(403, { error: { status: 403, message: 'Check settings on developer.spotify.com/dashboard, the user may not be registered.' } })
+    ctx.fake.on('GET', `${API}/me/player/devices`, forbidden)
+    await ctx.session.prepare('c1', 1, TRACK, CLIP)
+    expect(ctx.reports.at(-1)).toMatchObject({ status: 'error', errorCode: 'forbidden' })
+    expect(ctx.failures.at(-1)).toEqual({
+      operation: 'prepare',
+      errorCode: 'forbidden',
+      status: 403,
+      reason: null,
+      message: 'Spotify GET /me/player/devices failed: Check settings on developer.spotify.com/dashboard, the user may not be registered.',
+    })
+    // Never a token in the logged details.
+    expect(JSON.stringify(ctx.failures)).not.toContain('token-1')
+
+    ctx.fake.on('GET', `${API}/me/player/devices`, () => json(400, { error: { status: 400, message: 'Bad search' } }))
+    await ctx.session.prepare('c2', 1, TRACK, CLIP)
+    expect(ctx.reports.at(-1)).toMatchObject({ errorCode: 'bad_request' })
+
+    ctx.fake.on('GET', `${API}/me/player/devices`, () => json(503, {}))
+    await ctx.session.prepare('c3', 1, TRACK, CLIP)
+    expect(ctx.reports.at(-1)).toMatchObject({ errorCode: 'spotify_unavailable' })
+
+    ctx.fake.on('GET', `${API}/me/player/devices`, () => {
+      throw new TypeError('fetch failed')
+    })
+    await ctx.session.prepare('c4', 1, TRACK, CLIP)
+    expect(ctx.reports.at(-1)).toMatchObject({ errorCode: 'network_error' })
+    expect(ctx.failures.at(-1)).toMatchObject({ status: 0, errorCode: 'network_error' })
   })
 
   it('reports not_prepared for a play without a prepared round', async () => {

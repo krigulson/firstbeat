@@ -2,8 +2,8 @@
  * Spotify configuration and the gameplay gate.
  *
  * Spotify-backed gameplay is DISABLED by default because Spotify's Developer Policy prohibits games
- * (see docs/SPOTIFY_FEASIBILITY.md). The adapter code exists so that it can be switched on only if
- * Spotify grants written approval. `SPOTIFY_GAMEPLAY_ENABLED=true` must never be set without it.
+ * (see docs/SPOTIFY_FEASIBILITY.md). Only `SPOTIFY_GAMEPLAY_ENABLED=true` switches it on — never in
+ * committed config. The project owner does so locally for private experiments (DECISIONS D-014).
  */
 import type { ProviderAvailability } from '@firstbeat/music-provider'
 import { SpotifyGameplayDisabledError, SpotifyNotConfiguredError } from './errors'
@@ -35,6 +35,8 @@ export interface SpotifyConfig {
   clientId: string | null
   redirectUri: string | null
   scopes: readonly string[]
+  /** Optional SPOTIFY_DEVICE_NAME: the Spotify Connect device to play on (else the active one). */
+  deviceName: string | null
   /** true only when SPOTIFY_GAMEPLAY_ENABLED === 'true' (exact string). */
   gameplayEnabled: boolean
   /** clientId and redirectUri are present and valid. */
@@ -50,6 +52,7 @@ export function loadSpotifyConfig(env: Record<string, string | undefined>): Spot
   const problems: string[] = []
   const rawClientId = env.SPOTIFY_CLIENT_ID?.trim() || null
   const rawRedirect = env.SPOTIFY_REDIRECT_URI?.trim() || null
+  const deviceName = env.SPOTIFY_DEVICE_NAME?.trim().slice(0, 100) || null
 
   let clientId: string | null = null
   if (rawClientId) {
@@ -74,6 +77,7 @@ export function loadSpotifyConfig(env: Record<string, string | undefined>): Spot
     clientId,
     redirectUri,
     scopes: SPOTIFY_CONNECT_SCOPES,
+    deviceName,
     gameplayEnabled: env.SPOTIFY_GAMEPLAY_ENABLED === 'true',
     configured: clientId != null && redirectUri != null,
     problems,

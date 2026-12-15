@@ -1,5 +1,5 @@
 import { createSeededRng } from '@firstbeat/shared'
-import type { CategoryId } from '@firstbeat/shared'
+import type { CategoryId, Track } from '@firstbeat/shared'
 import { describe, expect, it } from 'vitest'
 import { SpotifyApiError, createSpotifyCatalog, parseSpotifyTrack } from '../src'
 import {
@@ -14,7 +14,8 @@ import {
 const SEARCH = 'https://api.spotify.com/v1/search'
 const TRACK_ID = '4u7EnebtmKWzUH433cf5Qv'
 
-function setup(tokens = staticTokens('token-1')) {
+function setup(options: { tokens?: ReturnType<typeof staticTokens>; onQuery?: (i: { q: string; results: number }) => void } = {}) {
+  const tokens = options.tokens ?? staticTokens('token-1')
   const fake = new FakeFetch()
   const clock = new ManualClock()
   const catalog = createSpotifyCatalog({
@@ -22,6 +23,7 @@ function setup(tokens = staticTokens('token-1')) {
     tokens,
     fetch: fake.fetch,
     sleep: clock.sleep,
+    onQuery: options.onQuery,
   })
   return { fake, clock, catalog, tokens }
 }
@@ -112,29 +114,14 @@ describe('createSpotifyCatalog', () => {
     })
   })
 
-  it('supports only free play and decades', () => {
+  it('supports every category except playlist import (approximate outside free play)', () => {
     const { catalog } = setup()
     const s = (ids: CategoryId[]) => catalog.categorySupport(ids)
-    expect(s(['free'])).toEqual({
-      supported: true,
-      reliability: 'reliable',
-      estimatedTrackCount: null,
-    })
-    expect(s(['1990s', '2000s'])).toEqual({
-      supported: true,
-      reliability: 'approximate',
-      estimatedTrackCount: null,
-    })
-    for (const ids of [
-      ['estonian'],
-      ['pop'],
-      ['christmas'],
-      ['custom'],
-      ['estonian', '1990s'],
-      ['free', 'pop'],
-    ] as CategoryId[][]) {
-      expect(s(ids).supported, ids.join('+')).toBe(false)
+    expect(s(['free'])).toEqual({ supported: true, reliability: 'reliable', estimatedTrackCount: null })
+    for (const ids of [['1990s', '2000s'], ['estonian'], ['pop'], ['christmas'], ['estonian', '1990s']] as CategoryId[][]) {
+      expect(s(ids), ids.join('+')).toEqual({ supported: true, reliability: 'approximate', estimatedTrackCount: null })
     }
+    for (const ids of [['custom'], ['free', 'pop']] as CategoryId[][]) expect(s(ids).supported, ids.join('+')).toBe(false)
   })
 
   it('searches with limit ≤ 10, a bearer token and maps results', async () => {
@@ -149,7 +136,7 @@ describe('createSpotifyCatalog', () => {
     expect(call!.headers.get('authorization')).toBe('Bearer token-1')
   })
 
-  it('applies the decade as a year: filter and post-filters the results', async () => {
+  it('does not filter DJ search by decade (album dates are unreliable)', async () => {
     const { fake, catalog } = setup()
     fake.on('GET', SEARCH, () =>
       searchResult(
@@ -167,8 +154,9 @@ describe('createSpotifyCatalog', () => {
       excludeTrackIds: [],
       limit: 5,
     })
-    expect(fake.calls[0]!.url.searchParams.get('q')).toBe('x year:1990-1999')
-    expect(res.map((t) => t.title)).toEqual(['Nineties'])
+    expect(fake.calls[0]!.url.searchParams.get('q')).toBe('x')
+    // The 1975 song (album dated 1975 here, but often a later remaster) stays findable.
+    expect(res.map((t) => t.title)).toEqual(['Bohemian Rhapsody - Remastered 2011', 'Nineties'])
   })
 
   it('strips field filters typed by the DJ and skips empty queries', async () => {
@@ -206,17 +194,31 @@ describe('createSpotifyCatalog', () => {
     expect(Number(fake.calls[0]!.url.searchParams.get('offset'))).toBeLessThanOrEqual(100)
   })
 
-  it('does not call Spotify for unsupported suggestion categories', async () => {
+  it('finds Estonian songs by Spotify genre tag and decade, trying genre spellings until one works', async () => {
+    const queries: Array<{ q: string; results: number }> = []
+    const { fake, catalog } = setup({ onQuery: (i) => queries.push(i) })
+    fake.on('GET', SEARCH, (req) =>
+      req.url.searchParams.get('q')!.startsWith('genre:estonian-pop')
+        ? searchResult(spotifyTrackJson({ id: 'e'.repeat(22), name: 'Eesti lugu', album: { release_date: '1996-05-01' } }))
+        : searchResult(),
+    )
+    let found: Track[] = []
+    for (let seed = 1; seed <= 20 && found.length === 0; seed++) {
+      found = await catalog.suggest({ categoryIds: ['estonian', '1990s'], excludeTrackIds: [], limit: 5, rng: createSeededRng(seed) })
+    }
+    expect(found.map((t) => t.title)).toEqual(['Eesti lugu'])
+    expect(found[0]!.tags.regions).toEqual(['estonian'])
+    const hit = queries.find((q) => q.results > 0)!
+    expect(hit.q).toBe('genre:estonian-pop year:1990-1999')
+    // Every query is a genre filter plus the decade.
+    for (const q of queries) expect(q.q).toMatch(/^genre:estonian[a-z-]* year:1990-1999$/)
+  })
+
+  it('returns nothing (so callers fall back) when Spotify finds nothing, and never asks for playlists', async () => {
     const { fake, catalog } = setup()
-    expect(
-      await catalog.suggest({
-        categoryIds: ['estonian'],
-        excludeTrackIds: [],
-        limit: 5,
-        rng: createSeededRng(1),
-      }),
-    ).toEqual([])
-    expect(fake.calls).toHaveLength(0)
+    fake.on('GET', SEARCH, () => searchResult())
+    expect(await catalog.suggest({ categoryIds: ['pop'], excludeTrackIds: [], limit: 5, rng: createSeededRng(1) })).toEqual([])
+    expect(await catalog.suggest({ categoryIds: ['custom'], excludeTrackIds: [], limit: 5, rng: createSeededRng(1) })).toEqual([])
   })
 
   it('gets a track by id and returns null for foreign, invalid or missing ids', async () => {
@@ -236,7 +238,7 @@ describe('createSpotifyCatalog', () => {
 
   it('refreshes the token once after a 401', async () => {
     const tokens = staticTokens('old', 'new')
-    const { fake, catalog } = setup(tokens)
+    const { fake, catalog } = setup({ tokens })
     fake.on(
       'GET',
       SEARCH,
@@ -272,7 +274,7 @@ describe('createSpotifyCatalog', () => {
   })
 
   it('reports availability from the token source', async () => {
-    expect(await setup(staticTokens(null)).catalog.availability()).toEqual({
+    expect(await setup({ tokens: staticTokens(null) }).catalog.availability()).toEqual({
       available: false,
       reason: 'not_authorized',
     })

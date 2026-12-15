@@ -107,6 +107,7 @@ onBeforeUnmount(() => {
 .fb-sheet__panel {
   width: 100%;
   max-width: 520px;
+  max-height: calc(100vh - var(--fb-safe-top) - 24px);
   max-height: calc(100dvh - var(--fb-safe-top) - 24px);
   display: flex;
   flex-direction: column;
@@ -118,6 +119,7 @@ onBeforeUnmount(() => {
   padding-bottom: var(--fb-safe-bottom);
 }
 .fb-sheet__panel--tall {
+  height: calc(100vh - var(--fb-safe-top) - 24px);
   height: calc(100dvh - var(--fb-safe-top) - 24px);
 }
 .fb-sheet__panel:focus-visible {

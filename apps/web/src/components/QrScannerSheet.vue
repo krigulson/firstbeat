@@ -88,6 +88,7 @@ onBeforeUnmount(stop)
   position: relative;
   width: 100%;
   aspect-ratio: 1;
+  max-height: 60vh;
   max-height: 60dvh;
   border-radius: var(--fb-radius-md);
   overflow: hidden;

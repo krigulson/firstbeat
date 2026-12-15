@@ -8,6 +8,7 @@ import { closeWindow, createBuzzerState, openWindow, type BuzzOutcome } from '@f
 import { selectClipWindow } from '@firstbeat/music-intelligence'
 import { applyScoreDelta, computeAward, computeGameResults } from '@firstbeat/scoring-engine'
 import {
+  AUTO_DJ_ID,
   enabledCriteria,
   pickRandom,
   toRevealedTrack,
@@ -232,6 +233,10 @@ export function startGame(ctx: Ctx, at: number): void {
   s.game = { number: s.gameNumber, startedAt: at, playedTrackIds: [], rounds: [] }
   s.results = null
   emitEvent(ctx, { type: 'game_started', gameNumber: s.gameNumber })
+  if (s.settings.djMode === 'auto') {
+    beginRound(ctx, 1, null, 0, at, null)
+    return
+  }
   // The first DJ is chosen uniformly at random among connected players.
   const first = pickRandom(ctx.deps.rng, connectedPlayers(s)) ?? playersBySeat(s)[0]
   if (!first) throw new Error('Cannot start a game without players')
@@ -247,6 +252,15 @@ export function beginRound(
   previousDjId: string | null,
 ): void {
   const s = ctx.s
+  if (s.settings.djMode === 'auto') {
+    // Auto DJ: nobody sits out. The game asks the server for a song right away (the same path as
+    // a DJ who runs out of time) and every player may buzz; there is no DJ announcement.
+    s.previousRanks = currentRanks(s)
+    s.round = newRound(s, number, { id: AUTO_DJ_ID, seat: -1 }, at)
+    setPhase(ctx, 'TRACK_SELECTION', at, at + ctx.deps.timing.preparePlaybackTimeoutMs)
+    autoSelectTrack(ctx, at)
+    return
+  }
   const dj = resolveDj(s, preferredDjId, afterSeat, previousDjId)
   s.previousRanks = currentRanks(s)
   s.round = newRound(s, number, dj, at)
@@ -705,7 +719,7 @@ export function enterReveal(ctx: Ctx, endReason: RevealInfo['endReason'], at: nu
   round.resumePoint = null
   const roundPoints = pointsByPlayer(round.attempts)
   const isLastRound = round.number >= s.settings.rounds
-  const nextDjId = isLastRound
+  const nextDjId = isLastRound || s.settings.djMode === 'auto'
     ? null
     : chooseNextDj({
         rule: s.settings.djRotation,

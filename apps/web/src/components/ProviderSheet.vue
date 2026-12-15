@@ -16,6 +16,8 @@ watch(open, (o) => {
   if (o) void providers.load(true)
 })
 
+const spotifyOn = computed(() => providers.mode('spotify')?.available === true)
+
 const rows = computed(() => {
   const order = ['manual', 'demo', 'spotify'] as const
   return order.map((mode) => {
@@ -51,7 +53,7 @@ const rows = computed(() => {
             </AppPill>
           </div>
           <p class="fb-prov__desc">
-            {{ row.mode === 'spotify' ? row.reason ?? t('playbackModes.spotifyDesc') : t(`playbackModes.${row.mode}Desc`) }}
+            {{ row.mode === 'spotify' ? (row.available ? t('playbackModes.spotifyDescEnabled') : row.reason ?? t('playbackModes.spotifyDesc')) : t(`playbackModes.${row.mode}Desc`) }}
           </p>
         </div>
         <AppIcon
@@ -63,8 +65,8 @@ const rows = computed(() => {
       </li>
     </ul>
     <div class="fb-prov__spotify">
-      <h3>{{ t('providers.spotifyTitle') }} — {{ t('providers.spotifyStatus') }}</h3>
-      <p>{{ t('providers.spotifyExplainer') }}</p>
+      <h3>{{ t('providers.spotifyTitle') }} — {{ spotifyOn ? t('providers.spotifyStatusEnabled') : t('providers.spotifyStatus') }}</h3>
+      <p>{{ spotifyOn ? t('spotify.testingNote') : t('providers.spotifyExplainer') }}</p>
     </div>
     <p v-if="providers.builtinCatalog?.trackCount" class="fb-prov__catalog">
       <AppIcon name="list" :size="16" />

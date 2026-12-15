@@ -20,10 +20,16 @@ describe('loadSpotifyConfig', () => {
       clientId: null,
       redirectUri: null,
       scopes: SPOTIFY_CONNECT_SCOPES,
+      deviceName: null,
       gameplayEnabled: false,
       configured: false,
       problems: [],
     })
+  })
+
+  it('reads an optional preferred device name', () => {
+    expect(loadSpotifyConfig({ SPOTIFY_DEVICE_NAME: '  MacBook Pro ' }).deviceName).toBe('MacBook Pro')
+    expect(loadSpotifyConfig({ SPOTIFY_DEVICE_NAME: '  ' }).deviceName).toBeNull()
   })
 
   it('enables gameplay only for the exact string "true"', () => {

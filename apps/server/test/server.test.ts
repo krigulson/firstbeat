@@ -537,7 +537,7 @@ describe('Spotify gate', () => {
     const cookie = (start1.headers.get('set-cookie') ?? '').split(';')[0]!
     const cb = await api(url, `/api/spotify/callback?code=abc&state=${state}`, { headers: { cookie } })
     expect(cb.status).toBe(302)
-    expect(cb.headers.get('location')).toContain(`/room/${host.code}?spotify=connected`)
+    expect(cb.headers.get('location')).toContain(`/spotify/connected?room=${host.code}`)
 
     const status = await api<{ connected: boolean }>(url, '/api/spotify/status', {
       headers: { authorization: `Bearer ${p2.token}` },
@@ -549,7 +549,7 @@ describe('Spotify gate', () => {
     expect(disc.status).toBe(200)
     const bad = await api(url, '/api/spotify/callback?error=access_denied')
     expect(bad.status).toBe(302)
-    expect(bad.headers.get('location')).toContain('spotify=error')
+    expect(bad.headers.get('location')).toContain('/spotify/error')
   })
 })
 

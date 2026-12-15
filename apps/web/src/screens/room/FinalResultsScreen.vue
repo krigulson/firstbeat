@@ -49,8 +49,8 @@ const highlights = computed(() => {
   const out: Array<{ icon: IconName; label: string; name: string; value: string }> = []
   const name = (id: string) => playerById(state.value, id)?.name ?? '—'
   if (h.fastestCorrect) out.push({ icon: 'bolt', label: t('results.fastest'), name: name(h.fastestCorrect.playerId), value: formatMs(h.fastestCorrect.ms) })
-  if (h.mostCorrect) out.push({ icon: 'check-circle', label: t('results.mostCorrect'), name: name(h.mostCorrect.playerId), value: t('results.correctCount', { n: h.mostCorrect.count }) })
-  if (h.longestStreak) out.push({ icon: 'flame', label: t('results.longestStreak'), name: name(h.longestStreak.playerId), value: t('results.streakRounds', { n: h.longestStreak.length }) })
+  if (h.mostCorrect) out.push({ icon: 'check-circle', label: t('results.mostCorrect'), name: name(h.mostCorrect.playerId), value: t('results.correctCount', { n: h.mostCorrect.count }, h.mostCorrect.count) })
+  if (h.longestStreak) out.push({ icon: 'flame', label: t('results.longestStreak'), name: name(h.longestStreak.playerId), value: t('results.streakRounds', { n: h.longestStreak.length }, h.longestStreak.length) })
   if (h.bestAccuracy) out.push({ icon: 'target', label: t('results.bestAccuracy'), name: name(h.bestAccuracy.playerId), value: formatPercent(h.bestAccuracy.accuracy) })
   return out
 })
@@ -82,7 +82,7 @@ async function toLobby(): Promise<void> {
     <header class="fb-final__head">
       <AppIcon class="fb-final__trophy" name="trophy" :size="size === 'lg' ? 72 : 48" />
       <h1 class="fb-final__title">{{ headline }}</h1>
-      <p v-if="results" class="fb-final__sub">{{ t('results.roundsPlayed', { n: results.roundsPlayed }) }}</p>
+      <p v-if="results" class="fb-final__sub">{{ t('results.roundsPlayed', { n: results.roundsPlayed }, results.roundsPlayed) }}</p>
     </header>
 
     <ol class="fb-final__podium" :aria-label="t('results.podium')">

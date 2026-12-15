@@ -7,6 +7,7 @@ import AppIcon from '@/design-system/components/AppIcon.vue'
 import LeaderboardList from '@/design-system/components/LeaderboardList.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useRoomStore } from '@/stores/room'
+import { useSpotifyStore } from '@/stores/spotify'
 import AudioUnlockCard from './AudioUnlockCard.vue'
 import ControllerPickerSheet from './ControllerPickerSheet.vue'
 
@@ -23,10 +24,42 @@ const reason = computed(() => room.publicState?.recoveryReason ?? null)
 const resumes = computed(() => room.publicState?.suspendedPhase ?? null)
 const playbackIssue = computed(() => reason.value === 'playback_controller_lost' || reason.value === 'playback_error')
 const isDemo = computed(() => room.publicState?.settings.playbackMode === 'demo')
+const SPOTIFY_ERRORS = new Set([
+  'no_device',
+  'premium_required',
+  'not_authorized',
+  'unsupported_track',
+  'playback_not_confirmed',
+  'rate_limited',
+  'provider_error',
+  'provider_unavailable',
+  'forbidden',
+  'bad_request',
+  'spotify_unavailable',
+  'network_error',
+  'picked_device_missing',
+])
+/** Server-side Spotify playback failed: tell the host why (no track data in these codes). */
+const spotifyError = computed(() => {
+  if (room.publicState?.settings.playbackMode !== 'spotify' || !playbackIssue.value) return null
+  const code = room.round?.playback.errorCode
+  return code && SPOTIFY_ERRORS.has(code) ? code : null
+})
 
 async function resume(): Promise<void> {
   busy.value = true
   try {
+    await room.actions.resume()
+  } finally {
+    busy.value = false
+  }
+}
+
+/** The host's chosen Spotify device vanished: switch to automatic (the active device) and retry. */
+async function useAutoDevice(): Promise<void> {
+  busy.value = true
+  try {
+    await useSpotifyStore().selectDevice(null)
     await room.actions.resume()
   } finally {
     busy.value = false
@@ -49,12 +82,16 @@ async function skip(): Promise<void> {
       <p class="fb-susp__body">
         {{ paused ? t('suspended.pausedHint') : reason ? t(`suspended.reasons.${reason}`) : t('suspended.waitingForHost') }}
       </p>
+      <p v-if="spotifyError" class="fb-susp__body" data-testid="spotify-error">{{ t(`spotify.playbackErrors.${spotifyError}`) }}</p>
       <p v-if="resumes" class="fb-susp__resumes">{{ t('suspended.willResume', { phase: t(`phases.${resumes}`) }) }}</p>
 
       <AudioUnlockCard v-if="isDemo && room.isPlaybackController && playbackIssue" />
 
       <div v-if="room.isHost && !readonly" class="fb-susp__actions">
         <AppButton variant="primary" size="lg" block icon="play" :loading="busy" @click="resume">{{ t('host.resume') }}</AppButton>
+        <AppButton v-if="spotifyError === 'picked_device_missing'" variant="secondary" block icon="speaker" :loading="busy" @click="useAutoDevice">
+          {{ t('spotify.useAutoDevice') }}
+        </AppButton>
         <AppButton v-if="isDemo && playbackIssue" variant="secondary" block icon="speaker" @click="pickerOpen = true">
           {{ t('host.changeController') }}
         </AppButton>

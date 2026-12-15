@@ -109,7 +109,7 @@ function yearLabel(c: TrackCandidate): string {
         <span v-for="i in 8" :key="i" class="fb-pick__confetti" :style="{ '--i': i }" />
         <AppIcon name="trophy" :size="52" />
       </div>
-      <p v-if="earned > 0" class="fb-pick__points">{{ t('dj.pointsEarned', { n: earned }) }}</p>
+      <p v-if="earned > 0" class="fb-pick__points">{{ t('dj.pointsEarned', { n: earned }, earned) }}</p>
       <h1 class="fb-pick__title">{{ t('dj.youChoose') }}</h1>
       <div class="fb-pick__timer">
         <CountdownRing :deadline="room.publicState?.deadline ?? null" :total-ms="totalMs" :size="52" :urgent-at="8" />

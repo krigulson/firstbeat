@@ -3,6 +3,8 @@ import type { Logger } from 'pino'
 import type { EngineCommand, EngineEffect, EngineResult, RoomEngine } from '@firstbeat/game-engine'
 import type { PlaybackObservation } from '@firstbeat/music-provider'
 import type {
+  CatalogSource,
+  CategoryId,
   CustomTrackInput,
   PlaybackCommand,
   PlaybackMode,
@@ -13,7 +15,7 @@ import type {
   Track,
   TrackCandidate,
 } from '@firstbeat/shared'
-import { MAX_PLAYERS_PER_ROOM, toTrackCandidate } from '@firstbeat/shared'
+import { MAX_PLAYERS_PER_ROOM, enabledCriteria, getCategory, toTrackCandidate } from '@firstbeat/shared'
 import type { CatalogService } from '../catalog/catalog-service'
 import type { Clock, TimerHandle } from '../clock'
 import { AppError } from '../errors'
@@ -53,6 +55,23 @@ const MAX_BANNED_TOKENS = 256
 const MAX_PRE_TICKS = 1_000
 
 type AsyncRequestEffect = Extract<EngineEffect, { type: 'REQUEST_SUGGESTIONS' | 'REQUEST_AUTO_TRACK' }>
+
+/** Auto DJ in Spotify mode: candidates checked for Spotify availability before giving up a round. */
+const AUTO_DJ_CANDIDATES = 8
+/** Auto DJ (Spotify): songs whose original year is checked before giving up on Spotify, and the time for it. */
+const AUTO_DJ_SPOTIFY_TRIES = 3
+const AUTO_DJ_YEAR_BUDGET_MS = 8_000
+/** DJ suggestions taken from the curated catalog when Spotify has nothing for the categories. */
+const SUGGESTIONS_FROM_FALLBACK = 6
+
+function shuffleTracks(tracks: Track[]): Track[] {
+  const out = [...tracks]
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[out[i], out[j]] = [out[j]!, out[i]!]
+  }
+  return out
+}
 
 /** Phases in which the DJ can browse the catalog. */
 const DJ_BROWSING_PHASES = new Set(['DJ_SELECTION', 'TRACK_SELECTION'])
@@ -308,7 +327,7 @@ export class RoomRuntime {
     })
   }
 
-  djSelectTrack(djId: string, selection: { candidateId: string } | { custom: CustomTrackInput }): void {
+  async djSelectTrack(djId: string, selection: { candidateId: string } | { custom: CustomTrackInput }): Promise<void> {
     const state = this.publicState()
     if (this.engine.currentDjId() !== djId) throw new AppError('NOT_DJ')
     const round = state.round
@@ -324,12 +343,16 @@ export class RoomRuntime {
       })
     } else {
       const allowed =
-        state.settings.playbackMode === 'manual' || state.settings.categoryIds.includes('custom')
+        state.settings.playbackMode !== 'demo' || state.settings.categoryIds.includes('custom')
       if (!allowed) throw new AppError('TRACK_NOT_AVAILABLE', 'custom tracks are not allowed in this room')
       track = this.deps.catalog.createCustomTrack(selection.custom)
     }
     if (!track) throw new AppError('TRACK_NOT_AVAILABLE')
     if (this.engine.playedTrackIds().includes(track.id)) throw new AppError('TRACK_ALREADY_PLAYED')
+    // Spotify tracks: the original release year comes from MusicBrainz (the answer key for "year").
+    track = await this.deps.catalog.withOriginalYear(track)
+    if (this.closed) throw new AppError('ROOM_CLOSED')
+    // The engine re-validates DJ, phase and round after the wait.
     this.dispatchOrThrow({ type: 'SELECT_TRACK', by: djId, roundNumber: round.number, track })
   }
 
@@ -619,6 +642,97 @@ export class RoomRuntime {
     }
   }
 
+  /**
+   * DJ suggestions. In Spotify mode they come from Spotify itself, filtered by the room's categories;
+   * if Spotify finds nothing for them, curated catalog songs that Spotify can play are offered.
+   */
+  private async suggestWithFallback(source: CatalogSource, categoryIds: CategoryId[], excludeTrackIds: string[]): Promise<Track[]> {
+    const tracks = await this.deps.catalog.suggest({ roomId: this.roomId, source, categoryIds, excludeTrackIds })
+    if (tracks.length > 0 || source !== 'spotify') return tracks
+    const curated = await this.deps.catalog.suggest({ roomId: this.roomId, source: 'builtin', categoryIds, excludeTrackIds, limit: 10 })
+    const playable: Track[] = []
+    for (const t of curated) {
+      if (playable.length >= SUGGESTIONS_FROM_FALLBACK) break
+      if (await this.deps.providers.spotify.isPlayable(this.roomId, t)) playable.push(t)
+    }
+    this.logger.info({ categoryIds, fallback: playable.length }, 'Spotify had no songs for these categories: curated fallback')
+    return playable
+  }
+
+  /**
+   * Auto DJ. Spotify mode: songs come from Spotify, filtered by the room's categories; the original
+   * year is checked in MusicBrainz (a decade room skips songs first released in another decade; an
+   * unknown year is not asked that round). If Spotify finds nothing, or in demo mode, the curated
+   * catalog is used (every category, verified years; in Spotify mode only songs Spotify has).
+   */
+  private autoDjPick(request: Extract<EngineEffect, { type: 'REQUEST_AUTO_TRACK' }>): void {
+    const { requestId, roundNumber, djId, categoryIds, excludeTrackIds } = request
+    const reply = (command: EngineCommand) => {
+      if (!this.isReplyCurrent(request)) return
+      const res = this.dispatch(command)
+      if (!res.ok) this.logReplyRejected(request, command.type, res.error.code)
+    }
+    const skip = () => reply({ type: 'SKIP_ROUND', by: 'system', requestId })
+    const spotifyMode = this.playbackMode() === 'spotify'
+    void (async () => {
+      if (spotifyMode) {
+        const fromSpotify = await this.autoDjFromSpotify(categoryIds, excludeTrackIds)
+        if (fromSpotify) {
+          reply({ type: 'SELECT_TRACK', by: djId, roundNumber, track: fromSpotify, requestId })
+          return
+        }
+      }
+      const candidates = await this.deps.catalog.suggest({
+        roomId: this.roomId,
+        source: 'builtin',
+        categoryIds,
+        excludeTrackIds,
+        limit: spotifyMode ? AUTO_DJ_CANDIDATES : 1,
+      })
+      for (const track of candidates) {
+        if (!this.isReplyCurrent(request)) return
+        if (spotifyMode && !(await this.deps.providers.spotify.isPlayable(this.roomId, track))) continue
+        reply({ type: 'SELECT_TRACK', by: djId, roundNumber, track, requestId })
+        return
+      }
+      skip()
+    })().catch((err: unknown) => {
+      this.logger.warn({ err, requestId }, 'auto DJ pick failed')
+      skip()
+    })
+  }
+
+  /** A Spotify song for Auto DJ that fits the room's categories, or null (→ curated fallback). */
+  private async autoDjFromSpotify(categoryIds: CategoryId[], excludeTrackIds: string[]): Promise<Track | null> {
+    const candidates = (
+      await this.deps.catalog
+        .suggest({ roomId: this.roomId, source: 'spotify', categoryIds, excludeTrackIds, limit: 10 })
+        .catch(() => [] as Track[])
+    ).filter((t) => t.provider === 'spotify')
+    if (candidates.length === 0) return null
+    const decades = categoryIds.flatMap((id) => {
+      const c = getCategory(id)
+      return c.kind === 'decade' && c.decade != null ? [c.decade] : []
+    })
+    const settings = this.engine.getPublicState(this.now()).settings
+    const yearOnly = enabledCriteria(settings).every((c) => c === 'year')
+    const deadline = Date.now() + AUTO_DJ_YEAR_BUDGET_MS
+    for (const candidate of shuffleTracks(candidates).slice(0, AUTO_DJ_SPOTIFY_TRIES)) {
+      const budget = deadline - Date.now()
+      if (budget <= 0) break
+      const checked = await this.deps.catalog.withOriginalYear(candidate, budget)
+      if (checked.yearSource === 'reference_database') {
+        const decade = Math.floor((checked.originalYear ?? 0) / 10) * 10
+        if (decades.length > 0 && !decades.includes(decade)) continue // e.g. a 1975 song on an 80s compilation
+        return checked
+      }
+      // MusicBrainz could not confirm the original year: play it, but do not ask for the year.
+      if (yearOnly) continue
+      return { ...candidate, originalYear: null, yearSource: 'unknown', yearReliability: 'unsupported' }
+    }
+    return null
+  }
+
   private loadSuggestions(request: Extract<EngineEffect, { type: 'REQUEST_SUGGESTIONS' }>): void {
     const { requestId, roundNumber, categoryIds, excludeTrackIds } = request
     const source = this.engine.getPublicState(this.now()).settings.catalogSource
@@ -627,8 +741,7 @@ export class RoomRuntime {
       const res = this.dispatch({ type: 'SET_SUGGESTIONS', roundNumber, requestId, tracks, status })
       if (!res.ok) this.logReplyRejected(request, 'SET_SUGGESTIONS', res.error.code)
     }
-    this.deps.catalog
-      .suggest({ roomId: this.roomId, source, categoryIds, excludeTrackIds })
+    this.suggestWithFallback(source, categoryIds, excludeTrackIds)
       .then((tracks) => reply(tracks, tracks.length > 0 ? 'ready' : 'empty'))
       .catch((err: unknown) => {
         this.logger.warn({ err, requestId }, 'suggestions failed')
@@ -638,7 +751,12 @@ export class RoomRuntime {
 
   private autoSelectTrack(request: Extract<EngineEffect, { type: 'REQUEST_AUTO_TRACK' }>): void {
     const { requestId, roundNumber, djId, categoryIds, excludeTrackIds } = request
-    const source = this.engine.getPublicState(this.now()).settings.catalogSource
+    const settings = this.engine.getPublicState(this.now()).settings
+    if (settings.djMode === 'auto') {
+      this.autoDjPick(request)
+      return
+    }
+    const source = settings.catalogSource
     const skip = () => {
       if (!this.isReplyCurrent(request)) return
       const res = this.dispatch({ type: 'SKIP_ROUND', by: 'system', requestId })

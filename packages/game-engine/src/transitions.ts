@@ -53,7 +53,7 @@ export function isOneOf<T extends GamePhase>(phase: GamePhase, phases: readonly 
 const IN_GAME_TERMINATIONS = ['GAME_COMPLETE', 'PAUSED', 'RECOVERING', 'ABORTED'] as const
 
 export const PHASE_TRANSITIONS: Readonly<Record<GamePhase, readonly GamePhase[]>> = {
-  LOBBY: ['DJ_SELECTION', 'ABORTED'],
+  LOBBY: ['DJ_SELECTION', 'TRACK_SELECTION' /* Auto DJ: no DJ announcement */, 'ABORTED'],
   DJ_SELECTION: [
     'TRACK_SELECTION', // timer; also a DJ replaced before picking
     'DJ_SELECTION', // SKIP_ROUND without a track → next round
@@ -89,8 +89,8 @@ export const PHASE_TRANSITIONS: Readonly<Record<GamePhase, readonly GamePhase[]>
   ANSWER_VALIDATION: ['STEAL', 'TRACK_REVEAL', ...IN_GAME_TERMINATIONS],
   STEAL: ['BUZZ_LOCKED', 'TRACK_REVEAL', ...IN_GAME_TERMINATIONS],
   TRACK_REVEAL: ['ROUND_COMPLETE', ...IN_GAME_TERMINATIONS],
-  ROUND_COMPLETE: ['DJ_SELECTION', ...IN_GAME_TERMINATIONS],
-  GAME_COMPLETE: ['DJ_SELECTION', 'LOBBY', 'ABORTED'],
+  ROUND_COMPLETE: ['DJ_SELECTION', 'TRACK_SELECTION' /* Auto DJ */, ...IN_GAME_TERMINATIONS],
+  GAME_COMPLETE: ['DJ_SELECTION', 'TRACK_SELECTION' /* Auto DJ */, 'LOBBY', 'ABORTED'],
   PAUSED: [...ROUND_PHASES, 'RECOVERING', 'GAME_COMPLETE', 'ABORTED'],
   RECOVERING: [...ROUND_PHASES, 'GAME_COMPLETE', 'ABORTED'],
   ABORTED: [],

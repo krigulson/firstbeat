@@ -24,7 +24,7 @@ export {
   SpotifyNotConfiguredError,
 } from './errors'
 export type { SpotifyAuthErrorCode } from './errors'
-export { InMemorySpotifyTokenStore } from './token-store'
+export { FileSpotifyTokenStore, InMemorySpotifyTokenStore } from './token-store'
 export type { SpotifyTokenSet, SpotifyTokenStore } from './token-store'
 export {
   ACCESS_TOKEN_REFRESH_SKEW_MS,
@@ -46,6 +46,30 @@ export {
   createSpotifyCatalog,
 } from './catalog'
 export type { SpotifyCatalogDeps } from './catalog'
-export { SPOTIFY_PLAYBACK_CAPABILITIES, createSpotifyPlaybackProvider } from './playback'
-export type { SpotifyPlaybackDeps, SpotifyPlaybackErrorCode } from './playback'
+export {
+  SPOTIFY_PLAYBACK_CAPABILITIES,
+  chooseSpotifyDevice,
+  createSpotifyDeviceLookup,
+  createSpotifyDevices,
+  createSpotifyPlaybackProvider,
+  errorCodeOf as spotifyErrorCodeOf,
+  listSpotifyDevices,
+} from './playback'
+export type {
+  SpotifyCallFailure,
+  SpotifyDevice,
+  SpotifyDeviceList,
+  SpotifyDeviceStatus,
+  SpotifyPlaybackDeps,
+  SpotifyPlaybackErrorCode,
+} from './playback'
 export { SPOTIFY_TRACK_ID_PATTERN, parseSpotifyTrack } from './mapping'
+export {
+  CLIP_END_MARGIN_MS,
+  createSpotifyPlayabilityCheck,
+  fitClipStartMs,
+  pickSpotifyMatch,
+  resolveSpotifyTrack,
+  simplifyForMatch,
+} from './resolve'
+export type { ResolvedSpotifyTrack, SpotifyResolveCache } from './resolve'

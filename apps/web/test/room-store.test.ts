@@ -142,8 +142,8 @@ describe('room store — connection + typed actions', () => {
     expect(res.ok).toBe(false)
     if (res.ok) return
     expect(res.error.code).toBe('NOT_HOST')
-    expect(res.error.userMessage).toBe('Seda saab teha ainult host.')
-    expect(useToastStore().toasts.map((t) => t.message)).toContain('Seda saab teha ainult host.')
+    expect(res.error.userMessage).toBe('Seda saab teha ainult mängujuht.')
+    expect(useToastStore().toasts.map((t) => t.message)).toContain('Seda saab teha ainult mängujuht.')
     room.reset()
   })
 

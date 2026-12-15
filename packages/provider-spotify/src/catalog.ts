@@ -7,7 +7,7 @@
  * - Results carry artwork and a link back to open.spotify.com (Developer Policy attribution).
  * - The adapter persists nothing (Developer Terms §IV.3.1); callers must not persist results either.
  */
-import { getCategory, matchesCategories, validateCategoryCombination } from '@firstbeat/shared'
+import { getCategory, validateCategoryCombination } from '@firstbeat/shared'
 import type { CategoryId, Rng, Track } from '@firstbeat/shared'
 import type {
   CatalogCapabilities,
@@ -51,8 +51,10 @@ export interface SpotifyCatalogDeps {
   tokens: SpotifyAccessTokenSource
   fetch?: typeof fetch
   sleep?: (ms: number) => Promise<void>
-  /** ISO 3166-1 alpha-2 market or 'from_token'. Omitted when undefined. */
+  /** ISO 3166-1 alpha-2 market; omitted when undefined. Not 'from_token': refused for our scopes (403). */
   market?: string
+  /** Reports each category query and how many tracks it found (diagnostics, no tokens). */
+  onQuery?: (info: { q: string; results: number }) => void
 }
 
 /** Throws SpotifyGameplayDisabledError / SpotifyNotConfiguredError unless explicitly enabled. */
@@ -87,10 +89,9 @@ export function createSpotifyCatalog(deps: SpotifyCatalogDeps): CatalogProvider 
     const kinds = new Set(categoryIds.map((id) => getCategory(id).kind))
     if (kinds.has('any'))
       return { supported: true, reliability: 'reliable', estimatedTrackCount: null }
-    // 'custom' would need playlist import (not implemented); genre/region/theme have no reliable data.
-    if ([...kinds].some((k) => k !== 'decade')) {
-      return { supported: false, reliability: 'unsupported', estimatedTrackCount: null }
-    }
+    // 'custom' would need playlist import (not implemented).
+    if (kinds.has('custom')) return { supported: false, reliability: 'unsupported', estimatedTrackCount: null }
+    // Decades via `year:` (album date), genres/region/themes via Spotify's artist genre tags.
     return { supported: true, reliability: 'approximate', estimatedTrackCount: null }
   }
 
@@ -120,34 +121,33 @@ export function createSpotifyCatalog(deps: SpotifyCatalogDeps): CatalogProvider 
 
     async suggest(request: SuggestRequest): Promise<Track[]> {
       if (request.limit <= 0 || !support(request.categoryIds).supported) return []
-      const decades = decadesOf(request.categoryIds)
-      const decade =
-        decades.length > 0 ? decades[Math.floor(request.rng() * decades.length)] : undefined
-      const q = `${randomLetter(request.rng)}${decade != null ? ` year:${decade}-${decade + 9}` : ''}`
-      const offset = Math.floor(request.rng() * (SPOTIFY_SUGGEST_MAX_OFFSET + 1))
       const exclude = new Set(request.excludeTrackIds)
-      const tracks = await searchTracks(q, SPOTIFY_SEARCH_LIMIT_MAX, offset)
-      return tracks
-        .filter((t) => !exclude.has(t.id) && matchesCategories(t, request.categoryIds))
-        .slice(0, request.limit)
+      // A few query variants (multi-word genre filters are unreliable on Spotify): first hit wins.
+      for (const { q, maxOffset } of categoryQueries(request.categoryIds, request.rng)) {
+        const offset = Math.floor(request.rng() * (maxOffset + 1))
+        let tracks = await searchTracks(q, SPOTIFY_SEARCH_LIMIT_MAX, offset)
+        if (tracks.length === 0 && offset > 0) tracks = await searchTracks(q, SPOTIFY_SEARCH_LIMIT_MAX, 0)
+        const fresh = tracks
+          .filter((t) => !exclude.has(t.id))
+          .map((t) => tagWith(t, request.categoryIds))
+        if (fresh.length > 0) {
+          deps.onQuery?.({ q, results: fresh.length })
+          return fresh.slice(0, request.limit)
+        }
+        deps.onQuery?.({ q, results: 0 })
+      }
+      return []
     },
 
     async search(request: SearchRequest): Promise<Track[]> {
       const text = sanitizeQuery(request.query)
       if (!text || request.limit <= 0) return []
-      // Restrict to the room's decades where possible (other filter kinds are unsupported → ignored).
-      const decades = request.categoryIds ? decadesOf(request.categoryIds) : []
-      const yearFilter =
-        decades.length > 0 ? ` year:${Math.min(...decades)}-${Math.max(...decades) + 9}` : ''
+      // No decade filter: Spotify only knows the ALBUM date, so a 1975 song on a 2011 remaster
+      // would be hidden from a "1970s" room. The DJ picks; the original year is looked up later.
       const exclude = new Set(request.excludeTrackIds)
-      const tracks = await searchTracks(`${text}${yearFilter}`, request.limit)
-      const decadeIds = (request.categoryIds ?? []).filter(
-        (id) => getCategory(id).kind === 'decade',
-      )
+      const tracks = await searchTracks(text, request.limit)
       return tracks
-        .filter(
-          (t) => !exclude.has(t.id) && (decadeIds.length === 0 || matchesCategories(t, decadeIds)),
-        )
+        .filter((t) => !exclude.has(t.id))
         .slice(0, Math.min(request.limit, SPOTIFY_SEARCH_LIMIT_MAX))
     },
 
@@ -187,3 +187,66 @@ function randomLetter(rng: Rng): string {
   const letters = 'abcdefghijklmnopqrstuvwxyz'
   return letters[Math.min(letters.length - 1, Math.floor(rng() * letters.length))] ?? 'a'
 }
+
+/**
+ * Spotify genre names per FIRSTBEAT category. Spotify tags ARTISTS with genres (e.g. "estonian pop");
+ * the search filter only works reliably for one-word genres, and multi-word genres reportedly only
+ * with dashes — so several variants are tried in random order.
+ */
+export const SPOTIFY_CATEGORY_GENRES: Partial<Record<CategoryId, readonly string[]>> = {
+  estonian: ['estonian-pop', 'estonian-rock', 'estonian-hip-hop', 'estonian-indie', 'estonian'],
+  pop: ['pop', 'dance-pop'],
+  rock: ['rock', 'classic-rock', 'album-rock', 'hard-rock'],
+  country: ['country', 'contemporary-country'],
+  dance: ['dance-pop', 'edm', 'eurodance', 'house'],
+  hiphop: ['hip-hop', 'rap'],
+  eurovision: ['eurovision'],
+  soundtracks: ['soundtrack', 'movie-tunes'],
+}
+/** Categories that are found by text, not by genre tag. */
+const CATEGORY_TEXT: Partial<Record<CategoryId, string>> = { christmas: 'christmas' }
+const MAX_QUERY_VARIANTS = 3
+
+function shuffled<T>(items: readonly T[], rng: Rng): T[] {
+  const out = [...items]
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[out[i], out[j]] = [out[j]!, out[i]!]
+  }
+  return out
+}
+
+/** Search queries for a category combination (decades AND genre/region/theme), most specific first. */
+export function categoryQueries(categoryIds: readonly CategoryId[], rng: Rng): Array<{ q: string; maxOffset: number }> {
+  const decades = decadesOf(categoryIds)
+  const decade = decades.length > 0 ? decades[Math.floor(rng() * decades.length)] : undefined
+  const year = decade != null ? ` year:${decade}-${decade + 9}` : ''
+  // Region beats genre when both are chosen (Estonian rock → estonian-rock first).
+  const region = categoryIds.filter((id) => getCategory(id).kind === 'region')
+  const others = categoryIds.filter((id) => getCategory(id).kind === 'genre' || getCategory(id).kind === 'theme')
+  const tagged = [...region, ...others]
+  const text = tagged.map((id) => CATEGORY_TEXT[id]).find((t) => t != null)
+  if (text) return [{ q: `${text}${year}`, maxOffset: 40 }]
+  const genres = tagged.flatMap((id) => shuffled(SPOTIFY_CATEGORY_GENRES[id] ?? [], rng)).slice(0, MAX_QUERY_VARIANTS)
+  if (genres.length > 0) return genres.map((g) => ({ q: `genre:${g}${year}`, maxOffset: 40 }))
+  // "Free choice" or decades only: popular tracks matching a random letter.
+  return [{ q: `${randomLetter(rng)}${year}`, maxOffset: SPOTIFY_SUGGEST_MAX_OFFSET }]
+}
+
+/** Marks a Spotify track with the categories it was found for (the search did the filtering). */
+function tagWith(track: Track, categoryIds: readonly CategoryId[]): Track {
+  const regions = categoryIds.flatMap((id) => {
+    const c = getCategory(id)
+    return c.kind === 'region' && c.region ? [c.region] : []
+  })
+  const genres = categoryIds.flatMap((id) => {
+    const c = getCategory(id)
+    return c.kind === 'genre' && c.genre ? [c.genre] : []
+  })
+  const themes = categoryIds.flatMap((id) => {
+    const c = getCategory(id)
+    return c.kind === 'theme' && c.theme ? [c.theme] : []
+  })
+  return { ...track, tags: { genres, regions, themes } }
+}
+

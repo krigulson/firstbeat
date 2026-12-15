@@ -100,7 +100,7 @@ function reviewPlayer(id: string) {
         </div>
 
         <template v-else>
-          <p v-if="attempt.points > 0" class="fb-valid__points">{{ t('dj.pointsEarned', { n: attempt.points }) }}</p>
+          <p v-if="attempt.points > 0" class="fb-valid__points">{{ t('dj.pointsEarned', { n: attempt.points }, attempt.points) }}</p>
           <p v-else class="fb-valid__miss" :class="{ 'is-shake': !anyCorrect }">{{ t('validation.incorrect') }}</p>
         </template>
       </div>

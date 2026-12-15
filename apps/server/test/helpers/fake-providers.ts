@@ -138,8 +138,11 @@ export function createFakeProviders(options: { catalog?: CatalogProvider; spotif
 }
 
 /** An "enabled" Spotify gate with in-memory fakes, for exercising the gated routes. */
-export function createFakeEnabledSpotifyGate(): SpotifyGate & { connected: Set<string> } {
+export function createFakeEnabledSpotifyGate(
+  options: { playback?: ServerPlaybackProvider } = {},
+): SpotifyGate & { connected: Set<string> } {
   const connected = new Set<string>()
+  const picked = new Map<string, string>()
   const pendingStates = new Map<string, string>()
   const auth: AuthProvider = {
     provider: 'spotify',
@@ -162,7 +165,7 @@ export function createFakeEnabledSpotifyGate(): SpotifyGate & { connected: Set<s
     },
   }
   const sessionKeyForRoom = (roomId: string) => `room:${roomId}`
-  const playback: ServerPlaybackProvider | null = null
+  const playback: ServerPlaybackProvider | null = options.playback ?? null
   return {
     connected,
     gameplayEnabled: true,
@@ -171,9 +174,31 @@ export function createFakeEnabledSpotifyGate(): SpotifyGate & { connected: Set<s
     availability: { available: true },
     catalogFilters: SPOTIFY_CATALOG_FILTERS,
     auth,
+    connectOrigin: null,
     sessionKeyForRoom,
-    isRoomConnected: async (roomId) => connected.has(sessionKeyForRoom(roomId)),
+    accountKey: () => 'account',
+    isRoomConnected: async (roomId) => connected.has(sessionKeyForRoom(roomId)) || connected.has('account'),
+    isAccountConnected: async () => connected.has('account'),
     catalogForRoom: () => null,
     playbackProviderForRoom: () => playback,
+    playbackDevice: async (roomId) =>
+      connected.has('account') || (roomId && connected.has(sessionKeyForRoom(roomId))) ? { status: 'ok', name: picked.get(roomId ?? 'account') === 'dev-tv' ? 'LG TV' : 'Test Speaker', type: 'Speaker' } : { status: 'not_authorized' },
+    listDevices: async (roomId) => {
+      if (!connected.has(sessionKeyForRoom(roomId)) && !connected.has('account')) return { status: 'not_authorized' }
+      const chosen = picked.get(roomId) ?? 'dev-speaker'
+      return {
+        status: 'ok',
+        picked: picked.has(roomId),
+        devices: [
+          { id: 'dev-speaker', name: 'Test Speaker', type: 'Speaker', isActive: true, isRestricted: false, chosen: chosen === 'dev-speaker' },
+          { id: 'dev-tv', name: 'LG TV', type: 'TV', isActive: false, isRestricted: false, chosen: chosen === 'dev-tv' },
+        ],
+      }
+    },
+    isPlayable: async (_roomId, track) => !track.title.includes('NOT-ON-SPOTIFY'),
+    selectDevice: (roomId, deviceId) => {
+      if (deviceId) picked.set(roomId, deviceId)
+      else picked.delete(roomId)
+    },
   }
 }

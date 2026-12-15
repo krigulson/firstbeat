@@ -80,15 +80,17 @@ export async function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps
     const body = parseOrThrow(createRoomRequestSchema, request.body)
     let settings: RoomSettings = DEFAULT_ROOM_SETTINGS
     if (body.settings) {
-      // A room cannot have a Spotify connection before it exists.
+      // Spotify rooms need the server's Spotify account to be connected (possible before any room).
       if (body.settings.playbackMode === 'spotify' || body.settings.catalogSource === 'spotify') {
-        throw new AppError('PROVIDER_UNAVAILABLE')
+        const spotify = providers.spotify
+        if (!spotify.gameplayEnabled || !(await spotify.isAccountConnected())) throw new AppError('PROVIDER_UNAVAILABLE')
       }
       const merged = applySettingsPatch(DEFAULT_ROOM_SETTINGS, body.settings)
       if (!merged) throw new AppError('INVALID_SETTINGS')
       settings = merged
     }
     const { room, hostId } = registry.createRoom(body.profile, settings, clientKey(request.ip))
+    if (settings.playbackMode === 'spotify') await room.refreshProviderStatus()
     await room.persistNow()
     const { token } = await sessions.issue(room.roomId, hostId, 'player')
     const response: SessionResponse = { roomId: room.roomId, code: room.code, role: 'player', participantId: hostId, token }

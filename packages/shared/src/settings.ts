@@ -14,6 +14,15 @@ export type DjRotationRule = (typeof DJ_ROTATION_RULES)[number]
  * dj_review  – ambiguous answers are shown to the current DJ (who knows the track and is not
  *              competing this round) to accept or reject. The DJ rotates, so no permanent moderator.
  */
+/**
+ * players – a player is the round's DJ and picks the song (rotating, see DJ_ROTATION_RULES).
+ * auto    – "Auto DJ": the game picks every song from the room's categories and ALL players guess.
+ *           Needs playback that no player operates (demo or spotify), since a person playing the song
+ *           would know the answer.
+ */
+export const DJ_MODES = ['players', 'auto'] as const
+export type DjMode = (typeof DJ_MODES)[number]
+
 export const VALIDATION_MODES = ['automatic', 'dj_review'] as const
 export type ValidationMode = (typeof VALIDATION_MODES)[number]
 
@@ -51,6 +60,7 @@ export const roomSettingsSchema = z
       year: criterionSettingSchema,
     }),
     djRotation: z.enum(DJ_ROTATION_RULES),
+    djMode: z.enum(DJ_MODES),
     validationMode: z.enum(VALIDATION_MODES),
     /** ±years accepted for the release year criterion. */
     yearTolerance: z.number().int().min(0).max(5),
@@ -80,6 +90,9 @@ export const roomSettingsSchema = z
     if (!s.criteria.title.enabled && !s.criteria.artist.enabled && !s.criteria.year.enabled) {
       ctx.addIssue({ code: 'custom', path: ['criteria'], message: 'NO_CRITERIA_ENABLED' })
     }
+    if (s.djMode === 'auto' && s.playbackMode === 'manual') {
+      ctx.addIssue({ code: 'custom', path: ['djMode'], message: 'AUTO_DJ_NEEDS_AUTOMATIC_PLAYBACK' })
+    }
   })
 
 export type RoomSettings = z.infer<typeof roomSettingsSchema>
@@ -97,6 +110,7 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
     year: { enabled: true, points: 5 },
   },
   djRotation: 'winner_takes_dj',
+  djMode: 'players',
   validationMode: 'dj_review',
   yearTolerance: 0,
   stealingEnabled: true,
@@ -125,6 +139,7 @@ export const roomSettingsPatchSchema = z
       })
       .partial(),
     djRotation: z.enum(DJ_ROTATION_RULES),
+    djMode: z.enum(DJ_MODES),
     validationMode: z.enum(VALIDATION_MODES),
     yearTolerance: z.number().int().min(0).max(5),
     stealingEnabled: z.boolean(),

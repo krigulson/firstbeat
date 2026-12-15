@@ -38,7 +38,9 @@ export function recoverAfterRestart(ctx: Ctx, at: number): void {
       s.game.playedTrackIds.push(round.track.id)
     }
     resetRoundTrack(s, round, at)
-    setPhaseUnderSuspension(ctx, 'TRACK_SELECTION', at, s.settings.trackSelectionTimeSec * 1000)
+    // Auto DJ has nobody to pick: shortly after the host resumes, the timer picks a song.
+    const selectionMs = s.settings.djMode === 'auto' ? 1_000 : s.settings.trackSelectionTimeSec * 1000
+    setPhaseUnderSuspension(ctx, 'TRACK_SELECTION', at, selectionMs)
     requestSuggestions(ctx)
     return
   }

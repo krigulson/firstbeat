@@ -24,7 +24,18 @@ _Last updated: 2026-12-14 (Phase 5 complete — initial release candidate)_
 | Game engine | ✅ | full state machine, DJ rotation, steal, DJ review, pause/recovery, restart recovery, host migration, spectators, privacy — 125 tests incl. seeded fuzz |
 | Music intelligence | ✅ | duration-aware seeded clip windows, strategy registry, version-specific markers — 31 tests |
 | Built-in catalog / demo / manual providers | ✅ | 646 curated tracks (36 Estonian), per-round random demo synth spec (not derived from the track), manual cue adapter — 48 tests |
-| Spotify provider | ⛔ implemented, disabled | PKCE auth (state bound to cookie), catalog, Connect playback; tested against fake fetch only; factories throw unless `SPOTIFY_GAMEPLAY_ENABLED=true` — 62 tests |
+| Spotify provider | 🧪 implemented, off by default; switched on locally by the owner for experiments (D-014) | PKCE auth (state bound to cookie), one-time connect link for the server computer, catalog, Connect playback that finds built-in songs on Spotify, lobby setup card; tested against fake fetch and fake gates only — **never run against a real Spotify account** |
+| MusicBrainz years | 🧪 implemented (D-015) | Original release year for Spotify tracks; tested with fake fetch and spot-checked live (Bohemian Rhapsody 1975, Rocket Man 1972, Mere lapsed 1998; "Eesti muld ja Eesti süda" is credited to Ruja in MusicBrainz → falls back to the Spotify year). MusicBrainz often answers 503 "busy" → the Spotify year is used, marked ≈ |
+| Spotify sign-in popup, LAN join links, TV help | ✅ implemented (D-016) | Browser-checked with Playwright: popup opens and goes to Spotify sign-in, result page closes the popup itself, join link/QR/TV use the LAN IP when the page is on localhost; AirPlay/Chromecast are system features, explained in the lobby (not testable here) |
+| TV mode on old TV browsers (Chromium 79) | ✅ (D-017) | Verified in real Chromium 79 (container): all TV phases render, no script errors |
+| One-click "Show on TV" (LG webOS) | ✅ (D-017) | Server/unit tests + end-to-end against a fake webOS TV; works with the owner's LG TV |
+| Lite effects for TVs | ✅ (D-018) | Measured in CPU-limited Chromium 79: listening 5 → 46 fps, buzz on screen 288 → 101 ms; automatic on TV browsers, toggle in TV mode |
+| TV + Spotify sound via TV/soundbar | ✅ owner-verified | Mac → AirPlay "Use As Separate Display" to the LG TV, TV-mode window fullscreen there, Mac's Spotify as the device: sound through TV → soundbar; owner reports computer, phone and TV perfectly in sync. The TV's own Spotify app cannot be used while the TV browser shows TV mode (webOS keeps one app in front) |
+| Auto DJ | ✅ (D-020) | Engine (4 tests), server game flow (demo + Spotify with a missing song skipped), Playwright spec 12; needs demo or Spotify playback |
+| Estonian wording review | ✅ (D-021) | Leaderboard = "Edetabel", anglicisms replaced, plural forms, Estonian quotes |
+| Spotify account per server, setup before the room | 🧪 (D-022) | Tests with fakes + browser check of the create screen; not yet with the real account |
+| Spotify categories (genre tags) | 🧪 (D-022) | Unit tests with a fake Spotify; whether Spotify's `genre:` filter still answers for e.g. estonian-pop is unverified — the server log shows each query's hit count, curated fallback otherwise |
+| Seek when a device ignores the start position | 🧪 (D-022) | Unit tests |
 | Server | ✅ | Fastify REST + Socket.IO, sessions (hashed tokens), runtimes, playback routing, per-IP caps, lookup throttle, trusted-proxy rules, CSP, in-memory + Postgres — 103 tests |
 | Web app | ✅ | Vue 3 PWA, ~30 design-system components, all screens per phase × role, TV mode, demo synth, manual DJ prompts, et/en — 61 tests |
 | E2E | ✅ | 28 Playwright specs incl. simultaneous buzz, steal, winner-takes-DJ, reconnect, play again, TV privacy, small phones, i18n |
@@ -51,8 +62,10 @@ _Last updated: 2026-12-14 (Phase 5 complete — initial release candidate)_
 | Provider capabilities and authorization documented | ✅ MUSIC_PROVIDER_ARCHITECTURE.md, SPOTIFY_FEASIBILITY.md |
 | Development playback and real playback clearly distinguished | ✅ demo labelled synthesized everywhere; `isRealAudio` in state |
 
-**Streaming gameplay via a provider API is NOT complete** — Spotify's Developer Policy prohibits games
-(see SPOTIFY_FEASIBILITY.md). Real music is played in **manual** mode by the DJ from their own source.
+**Streaming gameplay via a provider API is NOT verified** — Spotify's Developer Policy prohibits games
+(see SPOTIFY_FEASIBILITY.md). The owner switched Spotify on locally for private experiments (D-014); the
+whole flow exists in code and in automated tests with fakes, but has not been tried with a real Spotify
+account, device or network. Real music is otherwise played in **manual** mode by the DJ.
 
 ## Independent reviews
 

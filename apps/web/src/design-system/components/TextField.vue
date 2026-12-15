@@ -15,7 +15,7 @@ const props = withDefaults(
     placeholder?: string
     icon?: IconName
     type?: 'text' | 'search' | 'url' | 'tel'
-    inputmode?: 'text' | 'numeric' | 'search' | 'url' | 'tel'
+    inputmode?: 'text' | 'numeric' | 'decimal' | 'search' | 'url' | 'tel'
     autocomplete?: string
     autocapitalize?: 'off' | 'none' | 'on' | 'sentences' | 'words' | 'characters'
     spellcheck?: boolean

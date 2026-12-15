@@ -6,13 +6,17 @@ import Fastify, { type FastifyBaseLogger, type FastifyError, type FastifyInstanc
 import type { Logger } from 'pino'
 import { Server } from 'socket.io'
 import { createRoomEngine, restoreRoomEngine } from '@firstbeat/game-engine'
+import type { ServerInfoResponse } from '@firstbeat/shared'
 import { CatalogService } from './catalog/catalog-service'
 import { SystemClock, type Clock } from './clock'
 import type { ServerConfig } from './config'
 import { AppError, httpStatusFor, toApiError } from './errors'
 import { attachSocketGateway, type GameServer } from './gateway/socket-gateway'
 import { registerApiRoutes } from './http/api-routes'
+import { lanOrigins } from './http/local-machine'
 import { registerSpotifyRoutes } from './http/spotify-routes'
+import { registerTvRoutes } from './http/tv-routes'
+import { TvService, filePairingStore } from './tv/tv-service'
 import { isSpaRoute, registerStaticFiles } from './http/static-files'
 import { createLogger, stripQuery } from './logger'
 import { InMemoryRoomRepository } from './persistence/in-memory-repository'
@@ -40,6 +44,8 @@ export interface ServerDeps {
   /** How often empty rooms are swept and dirty snapshots flushed. */
   maintenanceIntervalMs?: number
   persistDebounceMs?: number
+  /** "Show on TV"; defaults to LG webOS control when TV_CONTROL_ENABLED (null = off). */
+  tv?: TvService | null
 }
 
 export interface FirstbeatServer {
@@ -230,8 +236,26 @@ export async function buildServer(config: ServerConfig, deps: ServerDeps = {}): 
     registry,
     sessions,
     providers,
-    appBaseUrl: config.publicUrl ?? config.webOrigins[0] ?? '',
+    // When this server serves the web app, return to it on the same origin as the callback.
+    appBaseUrl: config.publicUrl ?? (config.webDistDir ? '' : (config.webOrigins[0] ?? '')),
+    now: () => clock.now(),
   })
+
+  const shareOrigins = (): string[] => {
+    if (config.publicUrl) return [config.publicUrl]
+    const address = fastify.server.address()
+    const port = address && typeof address === 'object' ? address.port : config.port
+    return lanOrigins(port)
+  }
+  fastify.get('/api/server-info', async (): Promise<ServerInfoResponse> => ({ lanOrigins: shareOrigins() }))
+
+  const tv =
+    deps.tv !== undefined
+      ? deps.tv
+      : config.tvControl.enabled
+        ? new TvService({ store: filePairingStore(config.tvControl.pairingFile), logger })
+        : null
+  await registerTvRoutes(fastify, { registry, sessions, tv, shareOrigin: () => shareOrigins()[0] ?? null })
 
   const webDistDir = config.webDistDir
   if (webDistDir) await registerStaticFiles(fastify, webDistDir)

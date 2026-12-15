@@ -60,7 +60,10 @@ export default defineConfig({
     proxy,
   },
   build: {
-    target: 'es2022',
+    // TV mode must run in smart-TV browsers: LG webOS 6 (2021) is Chromium 79. Newer syntax is
+    // lowered for it; newer built-in APIs come from src/lib/polyfills.ts.
+    target: ['chrome79', 'safari14', 'firefox78', 'edge88'],
+    cssTarget: ['chrome79', 'safari14', 'firefox78', 'edge88'],
     sourcemap: true,
   },
   test: {

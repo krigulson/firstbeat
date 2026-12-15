@@ -109,6 +109,86 @@ export interface ProviderInfo {
   }
 }
 
+/** Spotify Connect device the room's playback would use (host only; never track data). */
+export type SpotifyDeviceInfo =
+  | { status: 'ok'; name: string; type: string | null }
+  | { status: 'no_device' | 'picked_device_missing' | 'not_authorized' | 'premium_required' | 'rate_limited' | 'forbidden' | 'error' }
+
+/** GET /api/server-info */
+export interface ServerInfoResponse {
+  /**
+   * How other devices on the home network reach this server (e.g. "http://192.168.3.65:3001"), or
+   * PUBLIC_URL. Used for join links / QR codes when the host's browser uses localhost.
+   */
+  lanOrigins: string[]
+}
+
+/** A TV that can show TV mode with one click (LG webOS on the home network). Host only. */
+export interface TvDeviceInfo {
+  id: string
+  name: string
+  host: string
+  /** Paired before: the TV will not ask to allow the connection again. */
+  paired: boolean
+}
+
+/** GET /api/tv/devices */
+export interface TvDevicesResponse {
+  /** False when TV control is switched off on the server. */
+  enabled: boolean
+  devices: TvDeviceInfo[]
+}
+
+/** POST /api/tv/open */
+export interface TvOpenResponse {
+  result: 'opened' | 'unreachable' | 'rejected' | 'timeout' | 'cert_changed' | 'failed' | 'not_found' | 'busy' | 'no_lan_address'
+}
+
+/** One of the account's Spotify Connect devices (host only; no track data). */
+export interface SpotifyDeviceEntry {
+  id: string
+  name: string
+  /** Spotify's device type, e.g. "Computer", "Smartphone", "TV", "Speaker", "AVR". */
+  type: string | null
+  isActive: boolean
+  /** Spotify does not accept remote commands for this device. */
+  isRestricted: boolean
+  /** The device FIRSTBEAT will play on. */
+  chosen: boolean
+}
+
+/** GET /api/spotify/devices */
+export type SpotifyDevicesResponse =
+  | { status: 'ok'; devices: SpotifyDeviceEntry[]; picked: boolean }
+  | { status: 'not_authorized' | 'premium_required' | 'rate_limited' | 'forbidden' | 'error' }
+
+/** GET /api/spotify/status */
+export interface SpotifyStatusResponse {
+  configured: boolean
+  gameplayEnabled: boolean
+  connected: boolean
+  /** Only for the host, and only while connected. */
+  device: SpotifyDeviceInfo | null
+  /**
+   * This browser runs on the server computer, so it can finish the Spotify sign-in itself
+   * (in a popup) instead of showing a link to open there.
+   */
+  sameDevice: boolean
+}
+
+/**
+ * POST /api/spotify/link (host only). Spotify accepts plain-http redirect URIs only for loopback
+ * addresses, so the sign-in usually has to happen in a browser on the computer running the server:
+ * `url` opens the Spotify sign-in there. Single use; expires at `expiresAt` (server time, ms).
+ */
+export interface SpotifyLinkResponse {
+  url: string
+  /** See SpotifyStatusResponse.sameDevice. */
+  sameDevice: boolean
+  code: string
+  expiresAt: number
+}
+
 // ───────────────────────────── Playback ─────────────────────────────
 
 /**

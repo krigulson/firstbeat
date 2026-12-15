@@ -25,8 +25,9 @@ The approved visual reference is `design/ui-ux-concept.png`.
   into `PublicRoomState`, public events, or any payload a guessing player receives before TRACK_REVEAL.
 - The game engine is pure: no `Date.now()`, no `Math.random()`, no I/O. Inject `now`, `rng`, `newId`.
 - No Spotify-specific code outside `packages/provider-spotify` (and the server's provider registry).
-  Spotify gameplay stays disabled unless `SPOTIFY_GAMEPLAY_ENABLED=true` AND written approval exists
-  (see `docs/SPOTIFY_FEASIBILITY.md`). Never describe demo audio as the real recording.
+  Spotify gameplay is off by default; only `SPOTIFY_GAMEPLAY_ENABLED=true` turns it on. Never enable it
+  in committed config. The owner enables it locally for private experiments (D-014); the policy still
+  prohibits games (see `docs/SPOTIFY_FEASIBILITY.md`). Never describe demo audio as the real recording.
 - UI strings go through vue-i18n (`apps/web/src/i18n/locales/{et,en}.json`); Estonian is the default.
   Song titles, artist names and the tagline "Pick. Buzz. Win." are never translated.
 - No `v-html`. No secrets, tokens or `.env` in git. Never log tokens.

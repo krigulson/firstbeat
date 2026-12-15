@@ -250,6 +250,8 @@ export interface TestSettings {
   validation?: 'automatic' | 'dj_review'
   /** Default 'demo' (synthesized audio on the host device). */
   playback?: 'demo' | 'manual'
+  /** Auto DJ: the game picks every song and everyone guesses (needs demo playback). Default off. */
+  autoDj?: boolean
 }
 
 /** Sets an AppStepper to `target` (or its minimum) through its −/+ buttons. */
@@ -310,6 +312,12 @@ export async function fillCreateForm(page: Page, t: T, s: TestSettings = {}): Pr
   })
   await mode.click()
   await expect(mode).toHaveAttribute('aria-checked', 'true')
+
+  if (s.autoDj) {
+    const autoDj = page.getByRole('switch', { name: t('settings.autoDj'), exact: true })
+    await autoDj.click()
+    await expect(autoDj).toHaveAttribute('aria-checked', 'true')
+  }
 }
 
 /** Host creates a room via /create; returns the room code. */

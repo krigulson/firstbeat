@@ -30,7 +30,7 @@ test('final results podium, Play Again in the same room, End Game and Return to 
     await expect(p.page.getByRole('heading', { level: 1 })).toHaveText(
       p === winner ? p.t('results.youWin') : p.t('results.winnerIs', { name: winner.name }),
     )
-    await expect(p.page.getByText(p.t('results.roundsPlayed', { n: 1 }))).toBeVisible()
+    await expect(p.page.getByText(p.t('results.roundsPlayed', { n: 1 }, 1))).toBeVisible()
     const steps = podium(p).getByRole('listitem')
     await expect(steps).toHaveCount(3)
     await expect(steps.filter({ hasText: winner.name })).toContainText(

@@ -7,7 +7,7 @@ import type {
   ProviderAvailability,
   ServerPlaybackProvider,
 } from '@firstbeat/music-provider'
-import type { CatalogSource, ProviderInfo } from '@firstbeat/shared'
+import type { CatalogSource, ProviderInfo, SpotifyDeviceInfo, SpotifyDevicesResponse, Track } from '@firstbeat/shared'
 
 /**
  * Spotify integration boundary. Everything Spotify-specific lives in
@@ -24,11 +24,35 @@ export interface SpotifyGate {
   readonly catalogFilters: CatalogCapabilities['filters']
   /** OAuth (PKCE) provider; null when gameplay is disabled. */
   readonly auth: AuthProvider | null
-  /** OAuth session key for a room (the host's Spotify connection drives the room). */
+  /**
+   * Origin of SPOTIFY_REDIRECT_URI. The OAuth flow must start on this origin so the state cookie
+   * reaches the callback; null when unknown (then the request's own origin is used).
+   */
+  readonly connectOrigin: string | null
+  /** OAuth session key for a room (the server's Spotify account drives every room). */
   sessionKeyForRoom(roomId: string): string
+  /** Session key of the server's Spotify account (connected before or outside any room). */
+  accountKey(): string
   isRoomConnected(roomId: string): Promise<boolean>
+  /** The server's Spotify account is connected (needed for Spotify rooms, also at creation). */
+  isAccountConnected(): Promise<boolean>
   catalogForRoom(roomId: string): CatalogProvider | null
   playbackProviderForRoom(roomId: string): ServerPlaybackProvider | null
+  /** Spotify Connect device the room's playback would use right now (null: no room yet). */
+  playbackDevice(roomId: string | null): Promise<SpotifyDeviceInfo>
+  /** All of the connected account's Spotify Connect devices. */
+  listDevices(roomId: string): Promise<SpotifyDevicesResponse>
+  /** The host's pick for the room (null = automatic: the active device). */
+  selectDevice(roomId: string, deviceId: string | null): void
+  /** Can this (built-in / custom) track be played on Spotify for the room? (Auto DJ checks first.) */
+  isPlayable(roomId: string, track: Track): Promise<boolean>
+  /** Drops per-room Spotify state when the room closes. */
+  forgetRoom?(roomId: string): void
+}
+
+/** Original release year of a song from a public reference database (MusicBrainz). */
+export interface OriginalYearLookup {
+  originalYear(title: string, artists: readonly string[]): Promise<number | null>
 }
 
 export interface ProviderRegistry {
@@ -37,6 +61,8 @@ export interface ProviderRegistry {
   readonly manualAdapter: ClientPlaybackAdapter
   readonly createCustomTrack: CustomTrackFactory
   readonly spotify: SpotifyGate
+  /** Null/absent when disabled (MUSICBRAINZ_ENABLED=false) or in tests. */
+  readonly originalYears?: OriginalYearLookup | null
   /** Catalog for a room's configured source; falls back to the built-in catalog. */
   catalogFor(roomId: string, source: CatalogSource): CatalogProvider
   /** Drops per-room provider state (e.g. a room's Spotify catalog) when the room closes. */
@@ -65,9 +91,16 @@ export function disabledSpotifyGate(
     availability,
     catalogFilters: SPOTIFY_CATALOG_FILTERS,
     auth: null,
+    connectOrigin: null,
     sessionKeyForRoom: (roomId) => `room:${roomId}`,
+    accountKey: () => 'account',
     isRoomConnected: async () => false,
+    isAccountConnected: async () => false,
     catalogForRoom: () => null,
     playbackProviderForRoom: () => null,
+    playbackDevice: async () => ({ status: 'not_authorized' }),
+    listDevices: async () => ({ status: 'not_authorized' }),
+    selectDevice: () => {},
+    isPlayable: async () => false,
   }
 }

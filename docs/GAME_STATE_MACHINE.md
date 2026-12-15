@@ -457,3 +457,14 @@ and `game_finished` (`winnerId` = the unique top scorer with a positive score, e
 **Decision:** `END_GAME` mid-round records the interrupted round only if it already has a resolved
 attempt. Rounds abandoned without a track are not recorded. Settings may be changed in LOBBY and
 GAME_COMPLETE (before Play Again).
+
+## Auto DJ (D-020)
+
+With `settings.djMode === 'auto'` there is no DJ_SELECTION phase: START_GAME, the end of a round and
+PLAY_AGAIN go straight to TRACK_SELECTION, which immediately emits REQUEST_AUTO_TRACK (deadline
+`preparePlaybackTimeoutMs`). The server answers with SELECT_TRACK `by: AUTO_DJ_ID` (echoing the
+requestId) or SKIP_ROUND `by: 'system'`. `round.djId === AUTO_DJ_ID`, which is no player, so every
+player is eligible to buzz, nobody reviews close answers, and `reveal.nextDjId` is null. After a server
+restart the round restarts in TRACK_SELECTION with a 1 s selection timer, so a song is picked as soon as
+the host resumes.
+

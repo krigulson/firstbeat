@@ -73,7 +73,7 @@ test('partial answer scores its criterion; the steal awards only what is left', 
   // Totals persist into round 2. The first answerer won the round (10 > 5) and picks next
   // (winner takes DJ); the stealer waits with 5p, and the leaderboard agrees.
   await expectScreen(first, 'pick')
-  await expect(first.page.getByText(first.t('dj.pointsEarned', { n: 10 }))).toBeVisible()
+  await expect(first.page.getByText(first.t('dj.pointsEarned', { n: 10 }, 10))).toBeVisible()
   await expectScreen(stealer, 'waitDj')
   await expectMyScore(stealer, 5)
   const board = stealer.page.locator('.fb-wait__board')

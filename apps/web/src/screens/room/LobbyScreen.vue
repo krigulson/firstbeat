@@ -19,8 +19,13 @@ import { useIdentityStore } from '@/stores/identity'
 import { useProvidersStore } from '@/stores/providers'
 import { useRoomStore } from '@/stores/room'
 import { useToastStore } from '@/stores/toasts'
+import { useServerInfoStore } from '@/stores/server-info'
+import { useSpotifyStore } from '@/stores/spotify'
 import AudioUnlockCard from './AudioUnlockCard.vue'
 import ControllerPickerSheet from './ControllerPickerSheet.vue'
+import SpotifyConnectCard from './SpotifyConnectCard.vue'
+import TvCastButtons from './TvCastButtons.vue'
+import TvHelpSheet from './TvHelpSheet.vue'
 
 const emit = defineEmits<{ leave: [] }>()
 
@@ -28,14 +33,18 @@ const room = useRoomStore()
 const identity = useIdentityStore()
 const providers = useProvidersStore()
 const toasts = useToastStore()
+const spotify = useSpotifyStore()
 const { t } = useI18n()
 const { confirm } = useConfirm()
 
 const state = computed(() => room.publicState!)
-const url = computed(() => joinUrl(state.value.code))
+const serverInfo = useServerInfoStore()
+void serverInfo.load()
+const url = computed(() => joinUrl(state.value.code, serverInfo.shareOrigin))
 const settingsOpen = ref(false)
 const pickerOpen = ref(false)
 const profileOpen = ref(false)
+const tvHelpOpen = ref(false)
 const selected = ref<PublicPlayer | null>(null)
 const draft = ref<RoomSettings | null>(null)
 const starting = ref(false)
@@ -58,6 +67,8 @@ const controllerName = computed(() => {
   return tvIndex >= 0 ? t('playbackSetup.tvDevice', { n: tvIndex + 1 }) : c.name
 })
 const blockers = computed(() => (state.value.canStart.ok ? [] : state.value.canStart.blockers))
+/** Spotify setup is offered only when the server has Spotify gameplay switched on. */
+const spotifyEnabled = computed(() => providers.mode('spotify')?.available === true)
 
 async function share(): Promise<void> {
   const data = { title: t('lobby.shareTitle'), text: t('lobby.shareText', { code: state.value.code }), url: url.value }
@@ -161,7 +172,7 @@ async function saveProfile(name: string, avatar: AvatarSpec): Promise<void> {
         {{ t('common.players', { n: state.players.length }, state.players.length) }}
       </span>
       <span class="fb-lobby__mode" :class="`is-${playbackMode}`">
-        <span class="fb-lobby__mode-dot"><AppIcon :name="playbackMode === 'manual' ? 'speaker' : 'sparkles'" :size="14" /></span>
+        <span class="fb-lobby__mode-dot"><AppIcon :name="playbackMode === 'manual' ? 'speaker' : playbackMode === 'spotify' ? 'radio' : 'sparkles'" :size="14" /></span>
         {{ t(`playbackModes.${playbackMode}`) }}
       </span>
     </div>
@@ -200,7 +211,10 @@ async function saveProfile(name: string, avatar: AvatarSpec): Promise<void> {
           }}
         </AppPill>
       </div>
-      <template v-if="playbackMode === 'manual'">
+      <template v-if="playbackMode === 'spotify'">
+        <p class="fb-lobby__sound-text">{{ t('spotify.inUse') }}</p>
+      </template>
+      <template v-else-if="playbackMode === 'manual'">
         <p class="fb-lobby__sound-text">{{ t('playbackSetup.manualReady') }}</p>
         <p class="fb-lobby__sound-tip">{{ t('playbackSetup.manualTip') }}</p>
       </template>
@@ -214,10 +228,17 @@ async function saveProfile(name: string, avatar: AvatarSpec): Promise<void> {
           {{ t('playbackSetup.demoPick') }}
         </AppButton>
       </template>
-      <RouterLink class="fb-lobby__tv" :to="{ name: 'tv', params: { code: state.code } }" target="_blank">
-        <AppIcon name="tv" :size="16" />
-        {{ (state.spectators?.length ?? state.spectatorCount) > 0 ? t('lobby.tvConnected') : t('lobby.openTv') }}
-      </RouterLink>
+      <SpotifyConnectCard v-if="room.isHost && spotifyEnabled" />
+      <TvCastButtons v-if="room.isHost" />
+      <div class="fb-lobby__tvrow">
+        <RouterLink class="fb-lobby__tv" :to="{ name: 'tv', params: { code: state.code } }" target="_blank">
+          <AppIcon name="tv" :size="16" />
+          {{ (state.spectators?.length ?? state.spectatorCount) > 0 ? t('lobby.tvConnected') : t('lobby.openTv') }}
+        </RouterLink>
+        <button type="button" class="fb-lobby__tvhelp" data-testid="tv-help" @click="tvHelpOpen = true">
+          <AppIcon name="info" :size="16" />{{ t('tvHelp.link') }}
+        </button>
+      </div>
     </AppCard>
 
     <div class="fb-lobby__bar">
@@ -241,7 +262,7 @@ async function saveProfile(name: string, avatar: AvatarSpec): Promise<void> {
 
     <BottomSheet v-model:open="settingsOpen" :title="t('settings.title')" size="tall">
       <template v-if="room.isHost && draft">
-        <SettingsForm v-model="draft" />
+        <SettingsForm v-model="draft" :spotify-connected="spotify.connected" />
       </template>
       <template v-else>
         <p class="fb-lobby__readonly">{{ t('settings.readOnly') }}</p>
@@ -271,6 +292,7 @@ async function saveProfile(name: string, avatar: AvatarSpec): Promise<void> {
     </BottomSheet>
 
     <ControllerPickerSheet v-model:open="pickerOpen" />
+    <TvHelpSheet v-model:open="tvHelpOpen" :code="state.code" />
   </div>
 </template>
 
@@ -377,6 +399,25 @@ async function saveProfile(name: string, avatar: AvatarSpec): Promise<void> {
 .fb-lobby__sound-tip {
   font-size: var(--fb-text-sm);
   color: var(--fb-text-muted);
+}
+.fb-lobby__tvrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+.fb-lobby__tvhelp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fb-text-muted);
+  font: inherit;
+  font-size: var(--fb-text-sm);
+  cursor: pointer;
 }
 .fb-lobby__tv {
   display: inline-flex;

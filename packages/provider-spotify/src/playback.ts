@@ -3,7 +3,9 @@
  * desktop app) of the connected Premium account.
  *
  * Endpoints: GET /me/player/devices, PUT /me/player/play {uris, position_ms} ?device_id,
- * PUT /me/player/pause ?device_id, GET /me/player (state polling).
+ * PUT /me/player/seek (devices that ignore position_ms),
+ * PUT /me/player/pause ?device_id, GET /me/player (state polling), and GET /search to find the
+ * Spotify recording of a built-in or custom track (see resolve.ts).
  *
  * A 2xx from a player command only means Spotify accepted it ("the order of execution is not
  * guaranteed" across Player endpoints). Playback is reported as `playing` only after GET /me/player
@@ -27,9 +29,14 @@ import type { SpotifyApiClient } from './api-client'
 import type { SpotifyAccessTokenSource } from './auth'
 import { assertSpotifyEnabled, spotifyAvailability } from './config'
 import type { SpotifyConfig } from './config'
-import { SpotifyApiError } from './errors'
+import { SpotifyApiError, SpotifyAuthError } from './errors'
 import { spotifyTrackIdOf } from './mapping'
+import { fitClipStartMs, resolveSpotifyTrack } from './resolve'
+import type { ResolvedSpotifyTrack, SpotifyResolveCache } from './resolve'
 import { defaultSleep, isRecord } from './util'
+
+/** How far the device's position may be from the clip position before FIRSTBEAT seeks. */
+export const SEEK_TOLERANCE_MS = 3_000
 
 export const SPOTIFY_PLAYBACK_CAPABILITIES: Readonly<PlaybackCapabilities> = Object.freeze({
   mode: 'spotify',
@@ -51,7 +58,29 @@ export type SpotifyPlaybackErrorCode =
   | 'unsupported_track'
   | 'not_prepared'
   | 'playback_not_confirmed'
+  /** 403 without a more specific reason (e.g. account not allowed for this app, or no Premium). */
+  | 'forbidden'
+  /** 400: Spotify rejected the request. */
+  | 'bad_request'
+  /** 5xx from Spotify. */
+  | 'spotify_unavailable'
+  /** The server could not reach Spotify. */
+  | 'network_error'
+  /** The device the host picked is not available (no fallback to another device). */
+  | 'picked_device_missing'
   | 'provider_error'
+
+/** Details of a failed Spotify call for the server log. Never contains tokens. */
+export interface SpotifyCallFailure {
+  operation: 'prepare' | 'play' | 'pause' | 'stop' | 'availability' | 'device_lookup'
+  errorCode: SpotifyPlaybackErrorCode
+  /** HTTP status (0 = network failure), or null for non-HTTP errors. */
+  status: number | null
+  /** Spotify's `error.reason`, if any. */
+  reason: string | null
+  /** Spotify's error message or the local error message. */
+  message: string
+}
 
 export interface SpotifyPlaybackDeps {
   config: SpotifyConfig
@@ -60,17 +89,28 @@ export interface SpotifyPlaybackDeps {
   fetch?: typeof fetch
   now?: () => number
   sleep?: (ms: number) => Promise<void>
-  /** Preferred Spotify Connect device name (case-insensitive); otherwise the active device. */
+  /**
+   * Preferred Spotify Connect device name (case-insensitive); otherwise the active device.
+   * Defaults to SPOTIFY_DEVICE_NAME (config.deviceName).
+   */
   preferredDeviceName?: string
+  /** Called for every failed Spotify call (for the server log). */
+  onError?: (failure: SpotifyCallFailure) => void
+  /** Shared resolution memo (e.g. with the Auto DJ playability check); else per session. */
+  resolveCache?: SpotifyResolveCache
+  /** The Spotify Connect device the host picked for a room (by id), if any. */
+  preferredDeviceIdForRoom?: (roomId: string) => string | null
   /** How long to wait for GET /me/player to confirm a play/pause (default 4 s). */
   confirmTimeoutMs?: number
   /** Polling interval while confirming (default 500 ms). */
   pollIntervalMs?: number
 }
 
-interface Device {
+export interface SpotifyDevice {
   id: string
   name: string
+  /** Spotify device type, e.g. "Computer", "Smartphone", "Speaker". */
+  type: string | null
   isActive: boolean
   isRestricted: boolean
 }
@@ -90,6 +130,126 @@ interface Prepared {
 
 type Confirmation =
   { kind: 'confirmed'; state: PlayerState | null } | { kind: 'superseded' } | { kind: 'timeout' }
+
+/** Spotify Connect devices of the connected account. */
+export async function listSpotifyDevices(client: SpotifyApiClient): Promise<SpotifyDevice[]> {
+  const body = await client.request('GET', '/me/player/devices')
+  const list = isRecord(body) && Array.isArray(body.devices) ? body.devices : []
+  return list.flatMap((d) =>
+    isRecord(d) && typeof d.id === 'string' && d.id
+      ? [
+          {
+            id: d.id,
+            name: typeof d.name === 'string' ? d.name : '',
+            type: typeof d.type === 'string' ? d.type : null,
+            isActive: d.is_active === true,
+            isRestricted: d.is_restricted === true,
+          },
+        ]
+      : [],
+  )
+}
+
+/**
+ * The device to play on: the one the host picked (by id), else SPOTIFY_DEVICE_NAME, else the active
+ * one, else the first usable one. Restricted devices never accept Web API commands.
+ *
+ * A host's pick is binding: if that device is gone (e.g. a TV's Spotify app was put to sleep), there
+ * is NO fallback — the music must not silently start somewhere else. The caller reports
+ * `picked_device_missing` instead.
+ */
+export function chooseSpotifyDevice(
+  devices: readonly SpotifyDevice[],
+  preferredName: string | null | undefined,
+  preferredId?: string | null,
+): SpotifyDevice | null {
+  const usable = devices.filter((d) => !d.isRestricted)
+  if (preferredId) return usable.find((d) => d.id === preferredId) ?? null
+  const preferred = preferredName?.trim().toLowerCase()
+  return (
+    (preferred ? usable.find((d) => d.name.trim().toLowerCase() === preferred) : undefined) ??
+    usable.find((d) => d.isActive) ??
+    usable[0] ??
+    null
+  )
+}
+
+type DeviceFailure =
+  | 'no_device'
+  | 'picked_device_missing'
+  | 'not_authorized'
+  | 'premium_required'
+  | 'rate_limited'
+  | 'forbidden'
+  | 'error'
+
+export type SpotifyDeviceStatus =
+  | { status: 'ok'; name: string; type: string | null }
+  | { status: DeviceFailure }
+
+export type SpotifyDeviceList =
+  | { status: 'ok'; devices: SpotifyDevice[]; chosenId: string | null }
+  | { status: Exclude<DeviceFailure, 'no_device' | 'picked_device_missing'> }
+
+type DeviceDeps = Pick<
+  SpotifyPlaybackDeps,
+  'config' | 'tokensForRoom' | 'fetch' | 'sleep' | 'preferredDeviceName' | 'preferredDeviceIdForRoom' | 'onError'
+>
+
+function deviceFailure(deps: DeviceDeps, err: unknown): DeviceFailure {
+  const failure = describeFailure('device_lookup', err)
+  deps.onError?.(failure)
+  const code = failure.errorCode
+  return code === 'not_authorized' || code === 'premium_required' || code === 'rate_limited' || code === 'no_device' || code === 'forbidden'
+    ? code
+    : 'error'
+}
+
+/**
+ * The account's Spotify Connect devices and the one a room's playback would use (for the host's
+ * setup card). Throws unless gameplay is explicitly enabled, like every other factory.
+ */
+export function createSpotifyDevices(deps: DeviceDeps): {
+  lookup(roomId: string): Promise<SpotifyDeviceStatus>
+  list(roomId: string): Promise<SpotifyDeviceList>
+} {
+  assertSpotifyEnabled(deps.config)
+  const preferredName = deps.preferredDeviceName ?? deps.config.deviceName
+  const fetchDevices = async (roomId: string) => {
+    const tokens = deps.tokensForRoom(roomId)
+    if (!tokens) return null
+    const client = createSpotifyApiClient({ tokens, fetch: deps.fetch, sleep: deps.sleep })
+    const devices = await listSpotifyDevices(client)
+    return { devices, chosen: chooseSpotifyDevice(devices, preferredName, deps.preferredDeviceIdForRoom?.(roomId)) }
+  }
+  return {
+    async lookup(roomId) {
+      try {
+        const res = await fetchDevices(roomId)
+        if (!res) return { status: 'not_authorized' }
+        if (res.chosen) return { status: 'ok', name: res.chosen.name, type: res.chosen.type }
+        return { status: deps.preferredDeviceIdForRoom?.(roomId) ? 'picked_device_missing' : 'no_device' }
+      } catch (err) {
+        return { status: deviceFailure(deps, err) }
+      }
+    },
+    async list(roomId) {
+      try {
+        const res = await fetchDevices(roomId)
+        if (!res) return { status: 'not_authorized' }
+        return { status: 'ok', devices: res.devices, chosenId: res.chosen?.id ?? null }
+      } catch (err) {
+        const code = deviceFailure(deps, err)
+        return { status: code === 'no_device' || code === 'picked_device_missing' ? 'error' : code }
+      }
+    },
+  }
+}
+
+/** @deprecated use createSpotifyDevices(...).lookup */
+export function createSpotifyDeviceLookup(deps: DeviceDeps): (roomId: string) => Promise<SpotifyDeviceStatus> {
+  return createSpotifyDevices(deps).lookup
+}
 
 /** Throws SpotifyGameplayDisabledError / SpotifyNotConfiguredError unless explicitly enabled. */
 export function createSpotifyPlaybackProvider(deps: SpotifyPlaybackDeps): ServerPlaybackProvider {
@@ -122,6 +282,12 @@ function createSession(
   let prepared: Prepared | null = null
   let started = false
   let queue: Promise<void> = Promise.resolve()
+  const preferredDeviceName = deps.preferredDeviceName ?? deps.config.deviceName
+  /** Non-Spotify track id → Spotify recording (null = no match), per session. */
+  const resolved: SpotifyResolveCache = deps.resolveCache ?? new Map<string, ResolvedSpotifyTrack | null>()
+  const chooseDevice = (devices: readonly SpotifyDevice[]) =>
+    chooseSpotifyDevice(devices, preferredDeviceName, deps.preferredDeviceIdForRoom?.(context.roomId))
+  const listDevices = listSpotifyDevices
 
   const report = (o: PlaybackObservation) => {
     if (!disposed) context.report(o)
@@ -129,6 +295,7 @@ function createSession(
 
   /** Supersedes older commands immediately, then runs `op` after previously queued commands. */
   function enqueue(
+    operation: SpotifyCallFailure['operation'],
     commandId: string,
     roundNumber: number,
     op: (gen: number) => Promise<void>,
@@ -139,40 +306,14 @@ function createSession(
       try {
         await op(gen)
       } catch (err) {
+        const failure = describeFailure(operation, err)
+        deps.onError?.(failure)
         if (gen === generation)
-          report({ commandId, roundNumber, status: 'error', errorCode: errorCodeOf(err) })
+          report({ commandId, roundNumber, status: 'error', errorCode: failure.errorCode })
       }
     }
     queue = queue.then(run, run)
     return queue
-  }
-
-  async function listDevices(client: SpotifyApiClient): Promise<Device[]> {
-    const body = await client.request('GET', '/me/player/devices')
-    const list = isRecord(body) && Array.isArray(body.devices) ? body.devices : []
-    return list.flatMap((d) =>
-      isRecord(d) && typeof d.id === 'string' && d.id
-        ? [
-            {
-              id: d.id,
-              name: typeof d.name === 'string' ? d.name : '',
-              isActive: d.is_active === true,
-              isRestricted: d.is_restricted === true,
-            },
-          ]
-        : [],
-    )
-  }
-
-  function chooseDevice(devices: Device[]): Device | null {
-    const usable = devices.filter((d) => !d.isRestricted)
-    const preferred = deps.preferredDeviceName?.trim().toLowerCase()
-    return (
-      (preferred ? usable.find((d) => d.name.trim().toLowerCase() === preferred) : undefined) ??
-      usable.find((d) => d.isActive) ??
-      usable[0] ??
-      null
-    )
   }
 
   async function playerState(client: SpotifyApiClient): Promise<PlayerState | null> {
@@ -261,7 +402,9 @@ function createSession(
         const device = chooseDevice(await listDevices(api))
         return device ? { available: true } : { available: false, reason: 'no_device' }
       } catch (err) {
-        const code = errorCodeOf(err)
+        const failure = describeFailure('availability', err)
+        deps.onError?.(failure)
+        const code = failure.errorCode
         if (code === 'not_authorized' || code === 'premium_required' || code === 'no_device') {
           return { available: false, reason: code }
         }
@@ -270,8 +413,25 @@ function createSession(
     },
 
     prepare(commandId: string, roundNumber: number, track: Track, clip: ClipWindow): Promise<void> {
-      return enqueue(commandId, roundNumber, async (gen) => {
-        const id = track.provider === 'spotify' ? spotifyTrackIdOf(track.id) : null
+      return enqueue('prepare', commandId, roundNumber, async (gen) => {
+        let id: string | null = null
+        let durationMs = track.durationMs
+        if (track.provider === 'spotify') {
+          id = spotifyTrackIdOf(track.id)
+        } else {
+          // Built-in catalog or custom song: find the same recording on Spotify (server-side only).
+          const client = requireApi()
+          let match = resolved.get(track.id)
+          if (match === undefined) {
+            match = await resolveSpotifyTrack(client, track)
+            resolved.set(track.id, match)
+          }
+          if (gen !== generation) return
+          if (match) {
+            id = match.id
+            durationMs = match.durationMs ?? durationMs
+          }
+        }
         if (!id) {
           report({ commandId, roundNumber, status: 'error', errorCode: 'unsupported_track' })
           return
@@ -280,14 +440,15 @@ function createSession(
         const device = chooseDevice(await listDevices(client))
         if (gen !== generation) return
         if (!device) {
-          report({ commandId, roundNumber, status: 'error', errorCode: 'no_device' })
+          const picked = deps.preferredDeviceIdForRoom?.(context.roomId)
+          report({ commandId, roundNumber, status: 'error', errorCode: picked ? 'picked_device_missing' : 'no_device' })
           return
         }
         // Deliberately no muted pre-start: nothing plays until the synchronized `play`.
         prepared = {
           roundNumber,
           uri: `spotify:track:${id}`,
-          clipStartMs: clip.startMs,
+          clipStartMs: fitClipStartMs(clip, durationMs),
           deviceId: device.id,
         }
         started = false
@@ -301,7 +462,7 @@ function createSession(
       atServerTime: number,
       fromClipMs: number,
     ): Promise<void> {
-      return enqueue(commandId, roundNumber, async (gen) => {
+      return enqueue('play', commandId, roundNumber, async (gen) => {
         const target = prepared
         if (!target || target.roundNumber !== roundNumber) {
           report({ commandId, roundNumber, status: 'error', errorCode: 'not_prepared' })
@@ -317,7 +478,7 @@ function createSession(
           body: { uris: [target.uri], position_ms: positionMs },
         })
         started = true
-        const result = await confirm(
+        let result = await confirm(
           client,
           gen,
           (s) => s != null && s.isPlaying && s.itemUri === target.uri,
@@ -326,6 +487,25 @@ function createSession(
         if (result.kind === 'timeout') {
           report({ commandId, roundNumber, status: 'error', errorCode: 'playback_not_confirmed' })
           return
+        }
+        // Some Spotify Connect devices ignore `position_ms` and start the song from the beginning.
+        // The clip must start where the game chose (not in the intro): seek there and check again.
+        const startedAt = result.state?.progressMs
+        if (startedAt != null && Math.abs(startedAt - positionMs) > SEEK_TOLERANCE_MS) {
+          await client.request('PUT', '/me/player/seek', {
+            query: { position_ms: positionMs, device_id: target.deviceId },
+          })
+          if (disposed || gen !== generation) return
+          result = await confirm(
+            client,
+            gen,
+            (s) => s != null && s.isPlaying && s.itemUri === target.uri && (s.progressMs ?? 0) >= positionMs - SEEK_TOLERANCE_MS,
+          )
+          if (result.kind === 'superseded') return
+          if (result.kind === 'timeout') {
+            report({ commandId, roundNumber, status: 'error', errorCode: 'playback_not_confirmed' })
+            return
+          }
         }
         const progress = result.state?.progressMs
         report({
@@ -339,13 +519,13 @@ function createSession(
     },
 
     pause(commandId: string, roundNumber: number): Promise<void> {
-      return enqueue(commandId, roundNumber, (gen) =>
+      return enqueue('pause', commandId, roundNumber, (gen) =>
         pauseCommand(commandId, roundNumber, gen, 'paused'),
       )
     },
 
     stop(commandId: string, roundNumber: number): Promise<void> {
-      return enqueue(commandId, roundNumber, (gen) =>
+      return enqueue('stop', commandId, roundNumber, (gen) =>
         pauseCommand(commandId, roundNumber, gen, 'stopped'),
       )
     },
@@ -369,11 +549,30 @@ function createSession(
   }
 }
 
-function errorCodeOf(err: unknown): SpotifyPlaybackErrorCode {
+export function errorCodeOf(err: unknown): SpotifyPlaybackErrorCode {
+  if (err instanceof SpotifyAuthError) {
+    if (err.code === 'rate_limited') return 'rate_limited'
+    if (err.code === 'network_error') return 'network_error'
+    return 'not_authorized'
+  }
   if (!(err instanceof SpotifyApiError)) return 'provider_error'
+  if (err.status === 0) return 'network_error'
   if (err.status === 401) return 'not_authorized'
   if (err.status === 429) return 'rate_limited'
   if (err.reason === 'PREMIUM_REQUIRED') return 'premium_required'
   if (err.reason === 'NO_ACTIVE_DEVICE' || err.status === 404) return 'no_device'
+  if (err.status === 403) return 'forbidden'
+  if (err.status === 400) return 'bad_request'
+  if (err.status >= 500) return 'spotify_unavailable'
   return 'provider_error'
+}
+
+function describeFailure(operation: SpotifyCallFailure['operation'], err: unknown): SpotifyCallFailure {
+  return {
+    operation,
+    errorCode: errorCodeOf(err),
+    status: err instanceof SpotifyApiError ? err.status : null,
+    reason: err instanceof SpotifyApiError ? err.reason : err instanceof SpotifyAuthError ? err.code : null,
+    message: err instanceof Error ? err.message : String(err),
+  }
 }

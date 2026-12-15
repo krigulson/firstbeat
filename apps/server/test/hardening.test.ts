@@ -448,17 +448,17 @@ describe('Spotify OAuth browser binding (S5)', () => {
     // Another browser (no cookie, or someone else's) cannot complete this authorization.
     const noCookie = await api(s.url, `/api/spotify/callback?code=abc&state=${state}`)
     expect(noCookie.status).toBe(302)
-    expect(noCookie.headers.get('location')).toContain('spotify=error')
+    expect(noCookie.headers.get('location')).toContain('/spotify/error')
     const wrongCookie = await api(s.url, `/api/spotify/callback?code=abc&state=${state}`, {
       headers: { cookie: 'fb_spotify_oauth=state-999' },
     })
-    expect(wrongCookie.headers.get('location')).toContain('spotify=error')
+    expect(wrongCookie.headers.get('location')).toContain('/spotify/error')
     expect(spotify.connected.size).toBe(0)
 
     const cookie = setCookie.split(';')[0]!
     const ok = await api(s.url, `/api/spotify/callback?code=abc&state=${state}`, { headers: { cookie } })
     expect(ok.status).toBe(302)
-    expect(ok.headers.get('location')).toContain(`/room/${host.code}?spotify=connected`)
+    expect(ok.headers.get('location')).toContain(`/spotify/connected?room=${host.code}`)
     expect(ok.headers.get('set-cookie')).toMatch(/fb_spotify_oauth=;.*Max-Age=0/i)
     expect(spotify.connected.size).toBe(1)
   })
@@ -472,6 +472,161 @@ describe('Spotify OAuth browser binding (S5)', () => {
       headers: { authorization: `Bearer ${host.token}`, 'x-forwarded-proto': 'https' },
     })
     expect(res.headers.get('set-cookie')).toMatch(/; Secure/i)
+  })
+})
+
+describe('Server info (LAN addresses for join links)', () => {
+  it('lists LAN origins with the real port, or PUBLIC_URL', async () => {
+    const s = await start()
+    const port = new URL(s.url).port
+    const info = await api<{ lanOrigins: string[] }>(s.url, '/api/server-info')
+    expect(info.status).toBe(200)
+    for (const o of info.body.lanOrigins) expect(o).toMatch(new RegExp(`^http://\\d+\\.\\d+\\.\\d+\\.\\d+:${port}$`))
+    const pub = await start({}, testConfig({ publicUrl: 'https://firstbeat.example' }))
+    expect((await api<{ lanOrigins: string[] }>(pub.url, '/api/server-info')).body.lanOrigins).toEqual(['https://firstbeat.example'])
+  })
+})
+
+describe('Spotify connect links (D-014)', () => {
+  it('lets the host open a one-time link in another browser that starts the OAuth flow there', async () => {
+    const spotify = createFakeEnabledSpotifyGate()
+    const s = await start({ providers: createFakeProviders({ spotify }) })
+    const host = await createRoom(s.url)
+    const guest = await joinRoom(s.url, host.code, 'Guest')
+    const link = (token: string) =>
+      api<{ url: string; code: string; expiresAt: number; error?: ApiError }>(s.url, '/api/spotify/link', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+      })
+
+    const denied = await link(guest.token)
+    expect(denied.status).toBe(403)
+    expect(denied.body.error?.code).toBe('NOT_HOST')
+
+    const issued = await link(host.token)
+    expect(issued.status).toBe(200)
+    expect(issued.body.code).toMatch(/^[A-Z0-9]{8}$/)
+    const path = new URL(issued.body.url).pathname
+    // Short form shown to people; under /api/ so the PWA service worker never answers it (regression).
+    expect(path).toBe(`/api/sp/${issued.body.code}`)
+    // Test clients connect from 127.0.0.1, i.e. from the server computer itself.
+    expect((issued.body as unknown as { sameDevice: boolean }).sameDevice).toBe(true)
+
+    // Opening the link (no bearer token, just a browser) starts the PKCE flow for the host's room.
+    // The long form keeps working; codes are case/dash tolerant.
+    const opened = await api(s.url, `/api/spotify/start/${issued.body.code.slice(0, 4)}-${issued.body.code.slice(4).toLowerCase()}`)
+    expect(opened.status).toBe(302)
+    expect(opened.headers.get('location')).toMatch(/^https:\/\/accounts\.spotify\.com\/authorize\?state=/)
+    const cookie = (opened.headers.get('set-cookie') ?? '').split(';')[0]!
+    expect(cookie).toMatch(/^fb_spotify_oauth=state-/)
+
+    // Single use.
+    const again = await api(s.url, path)
+    expect(again.status).toBe(302)
+    expect(again.headers.get('location')).toMatch(/\/spotify\/expired$/)
+    const bogus = await api(s.url, '/api/spotify/start/AAAAAAAA')
+    expect(bogus.headers.get('location')).toMatch(/\/spotify\/expired$/)
+
+    const state = new URL(opened.headers.get('location')!).searchParams.get('state')!
+    const done = await api(s.url, `/api/spotify/callback?code=abc&state=${state}`, { headers: { cookie } })
+    expect(done.headers.get('location')).toMatch(new RegExp(`/spotify/connected\\?room=${host.code}$`))
+    expect(spotify.connected.size).toBe(1)
+
+    // Status: everyone in the room sees "connected"; only the host sees the device.
+    const status = (token: string) =>
+      api<{ connected: boolean; device: unknown }>(s.url, '/api/spotify/status', {
+        headers: { authorization: `Bearer ${token}` },
+      })
+    expect((await status(host.token)).body).toMatchObject({
+      connected: true,
+      device: { status: 'ok', name: 'Test Speaker' },
+    })
+    expect((await status(guest.token)).body).toMatchObject({ connected: true, device: null })
+  })
+
+  it('lets the host list the account\'s Spotify devices and pick where the room plays', async () => {
+    const spotify = createFakeEnabledSpotifyGate()
+    const s = await start({ providers: createFakeProviders({ spotify }) })
+    const host = await createRoom(s.url)
+    const guest = await joinRoom(s.url, host.code, 'Guest')
+    const as = (token: string) => ({ authorization: `Bearer ${token}` })
+    spotify.connected.add(`room:${host.roomId}`)
+
+    const listed = await api<{ status: string; picked: boolean; devices: Array<{ id: string; chosen: boolean }> }>(s.url, '/api/spotify/devices', { headers: as(host.token) })
+    expect(listed.body.status).toBe('ok')
+    expect(listed.body.picked).toBe(false)
+    expect(listed.body.devices.find((d) => d.chosen)?.id).toBe('dev-speaker')
+    expect((await api(s.url, '/api/spotify/devices', { headers: as(guest.token) })).status).toBe(403)
+
+    expect((await api(s.url, '/api/spotify/device', { headers: as(guest.token), body: { deviceId: 'dev-tv' } })).status).toBe(403)
+    expect((await api(s.url, '/api/spotify/device', { headers: as(host.token), body: { deviceId: 'dev-tv' } })).body).toEqual({ ok: true })
+    const after = await api<{ picked: boolean; devices: Array<{ id: string; chosen: boolean }> }>(s.url, '/api/spotify/devices', { headers: as(host.token) })
+    expect(after.body.picked).toBe(true)
+    expect(after.body.devices.find((d) => d.chosen)?.id).toBe('dev-tv')
+    const status = await api<{ device: { name: string } }>(s.url, '/api/spotify/status', { headers: as(host.token) })
+    expect(status.body.device.name).toBe('LG TV')
+    // Back to automatic.
+    await api(s.url, '/api/spotify/device', { headers: as(host.token), body: { deviceId: null } })
+    expect((await api<{ picked: boolean }>(s.url, '/api/spotify/devices', { headers: as(host.token) })).body.picked).toBe(false)
+    expect((await api(s.url, '/api/spotify/device', { headers: as(host.token), body: { deviceId: 5 } })).status).toBe(400)
+  })
+
+  it('connects the server’s Spotify account before any room exists; Spotify rooms can then be created', async () => {
+    const spotify = createFakeEnabledSpotifyGate()
+    const s = await start({ providers: createFakeProviders({ spotify }) })
+    const status = async () => (await api<{ connected: boolean; device: unknown }>(s.url, '/api/spotify/status')).body
+
+    expect(await status()).toMatchObject({ connected: false })
+    // Spotify rooms need the account first.
+    const early = await api<{ error: ApiError }>(s.url, '/api/rooms', {
+      body: { profile: { name: 'Host', avatar: avatar() }, settings: { playbackMode: 'spotify', djMode: 'auto' } },
+    })
+    expect(early.body.error.code).toBe('PROVIDER_UNAVAILABLE')
+
+    // Create screen: a link without any session.
+    const link = await api<{ url: string; code: string }>(s.url, '/api/spotify/link', { method: 'POST' })
+    expect(link.status).toBe(200)
+    const opened = await api(s.url, new URL(link.body.url).pathname)
+    expect(opened.status).toBe(302)
+    const cookie = (opened.headers.get('set-cookie') ?? '').split(';')[0]!
+    const state = new URL(opened.headers.get('location')!).searchParams.get('state')!
+    const done = await api(s.url, `/api/spotify/callback?code=abc&state=${state}`, { headers: { cookie } })
+    expect(done.headers.get('location')).toMatch(/\/spotify\/connected$/)
+    expect(spotify.connected.has('account')).toBe(true)
+    // On the server computer (tests run on 127.0.0.1) the device is shown even without a room.
+    expect(await status()).toMatchObject({ connected: true, device: { status: 'ok' } })
+
+    const created = await api<SessionResponse>(s.url, '/api/rooms', {
+      body: { profile: { name: 'Host', avatar: avatar() }, settings: { playbackMode: 'spotify', djMode: 'auto' } },
+    })
+    expect(created.status).toBe(201)
+    // A second room uses the same account: nothing to reconnect.
+    const second = await createRoom(s.url)
+    const roomStatus = await api<{ connected: boolean }>(s.url, '/api/spotify/status', {
+      headers: { authorization: `Bearer ${second.token}` },
+    })
+    expect(roomStatus.body.connected).toBe(true)
+  })
+
+  it('replaces older links of the same room and refuses everything while Spotify is disabled', async () => {
+    const spotify = createFakeEnabledSpotifyGate()
+    const s = await start({ providers: createFakeProviders({ spotify }) })
+    const host = await createRoom(s.url)
+    const issue = () =>
+      api<{ code: string }>(s.url, '/api/spotify/link', { method: 'POST', headers: { authorization: `Bearer ${host.token}` } })
+    const first = await issue()
+    const second = await issue()
+    expect((await api(s.url, `/api/spotify/start/${first.body.code}`)).headers.get('location')).toMatch(/\/spotify\/expired$/)
+    expect((await api(s.url, `/api/spotify/start/${second.body.code}`)).status).toBe(302)
+
+    const off = await start()
+    const offHost = await createRoom(off.url)
+    const refused = await api<{ error: ApiError }>(off.url, '/api/spotify/link', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${offHost.token}` },
+    })
+    expect(refused.body.error.code).toBe('PROVIDER_UNAVAILABLE')
+    expect((await api<{ error: ApiError }>(off.url, '/api/spotify/start/AAAAAAAA')).body.error.code).toBe('PROVIDER_UNAVAILABLE')
   })
 })
 

@@ -11,7 +11,7 @@
  *
  * Handlers whose command turns out to change nothing set `ctx.noop` (no version bump).
  */
-import {
+import { AUTO_DJ_ID,
   MAX_PLAYERS_PER_ROOM,
   MAX_SPECTATORS_PER_ROOM,
   applySettingsPatch,
@@ -309,7 +309,9 @@ export function dispatch(ctx: Ctx, cmd: EngineCommand, now: number): DispatchOut
       return
     }
     case 'SELECT_TRACK': {
-      requirePlayer(s, cmd.by)
+      // Auto DJ: only the server's answer to REQUEST_AUTO_TRACK may act as the virtual DJ (the
+      // server sets `by` itself, clients cannot choose it).
+      if (cmd.by !== AUTO_DJ_ID || cmd.requestId == null) requirePlayer(s, cmd.by)
       const round = s.round
       const reply = cmd.requestId != null
       if (reply) {

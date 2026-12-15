@@ -3,9 +3,9 @@
  * Large-screen spectator layout (concept board "TV mode"). Renders ONLY public state —
  * spectators never receive private data, so hidden track info cannot appear here before reveal.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CRITERION_IDS, TIMING, type PublicCriterion } from '@firstbeat/shared'
+import { AUTO_DJ_ID, CRITERION_IDS, TIMING, type PublicCriterion } from '@firstbeat/shared'
 import AppIcon from '@/design-system/components/AppIcon.vue'
 import AudioVisualizer from '@/design-system/components/AudioVisualizer.vue'
 import CategoryPill from '@/design-system/components/CategoryPill.vue'
@@ -22,6 +22,9 @@ import { joinUrl } from '@/lib/format'
 import { CRITERION_ICONS, playerById } from '@/lib/game'
 import { usePlaybackStore } from '@/stores/playback'
 import { useRoomStore } from '@/stores/room'
+import { useServerInfoStore } from '@/stores/server-info'
+import { useFullscreen } from '@/composables/useFullscreen'
+import { currentEffects, setEffects, type EffectsLevel } from '@/lib/effects'
 import AudioUnlockCard from '../room/AudioUnlockCard.vue'
 import ClipProgress from '../room/ClipProgress.vue'
 import FinalResultsScreen from '../room/FinalResultsScreen.vue'
@@ -37,9 +40,18 @@ const { t } = useI18n()
 const state = computed(() => room.publicState!)
 const phase = computed(() => state.value.phase)
 const round = computed(() => state.value.round)
-const url = computed(() => joinUrl(state.value.code))
+const serverInfo = useServerInfoStore()
+void serverInfo.load()
+const url = computed(() => joinUrl(state.value.code, serverInfo.shareOrigin))
+const fullscreen = useFullscreen()
+const effects = ref<EffectsLevel>(currentEffects())
+function toggleEffects(): void {
+  effects.value = effects.value === 'lite' ? 'full' : 'lite'
+  setEffects(effects.value)
+}
 const displayUrl = computed(() => url.value.replace(/^https?:\/\//, ''))
 const dj = computed(() => playerById(state.value, round.value?.djId))
+const autoDj = computed(() => round.value?.djId === AUTO_DJ_ID)
 const answering = computed(() => playerById(state.value, round.value?.answeringPlayerId ?? round.value?.activeBuzz?.playerId))
 const { seconds: countdownSeconds } = useCountdown(() => (phase.value === 'COUNTDOWN' ? state.value.deadline : null), undefined, 50)
 
@@ -126,7 +138,7 @@ const playing = computed(() => round.value?.playback.status === 'playing')
           <div class="fb-tv__focus">
             <PlayerAvatar v-if="dj" :avatar="dj.avatar" :size="200" dj highlight />
             <p class="fb-tv__headline">
-              {{ phase === 'DJ_SELECTION' ? t('djAnnounce.other', { name: dj?.name ?? '' }) : t('tv.picking', { name: dj?.name ?? '' }) }}
+              {{ autoDj ? t('autoDj.picking') : phase === 'DJ_SELECTION' ? t('djAnnounce.other', { name: dj?.name ?? '' }) : t('tv.picking', { name: dj?.name ?? '' }) }}
             </p>
             <CountdownRing
               v-if="phase === 'TRACK_SELECTION' && !round?.trackSelected"
@@ -182,7 +194,7 @@ const playing = computed(() => round.value?.playback.status === 'playing')
             </p>
             <template v-else>
               <p class="fb-tv__headline" :class="latestAttempt.points > 0 ? 'is-good' : 'is-bad'">
-                {{ latestAttempt.points > 0 ? t('dj.pointsEarned', { n: latestAttempt.points }) : t('validation.incorrect') }}
+                {{ latestAttempt.points > 0 ? t('dj.pointsEarned', { n: latestAttempt.points }, latestAttempt.points) : t('validation.incorrect') }}
               </p>
               <ul class="fb-tv__verdicts">
                 <template v-for="c in CRITERION_IDS" :key="c">
@@ -231,16 +243,27 @@ const playing = computed(() => round.value?.playback.status === 'playing')
     </div>
 
     <EqualizerBars class="fb-tv__eq" :count="64" :active="playing" />
-    <button type="button" class="fb-tv__exit" @click="$emit('exit')">
-      <AppIcon name="logout" :size="16" />
-      {{ t('tv.exit') }}
-    </button>
+    <div class="fb-tv__corner">
+      <button type="button" class="fb-tv__exit" data-testid="tv-effects" @click="toggleEffects">
+        <AppIcon name="sparkles" :size="16" />
+        {{ effects === 'lite' ? t('tv.effectsLite') : t('tv.effectsFull') }}
+      </button>
+      <button v-if="fullscreen.supported" type="button" class="fb-tv__exit" data-testid="tv-fullscreen" @click="fullscreen.toggle()">
+        <AppIcon :name="fullscreen.active.value ? 'x' : 'tv'" :size="16" />
+        {{ fullscreen.active.value ? t('tv.exitFullscreen') : t('tv.fullscreen') }}
+      </button>
+      <button type="button" class="fb-tv__exit" @click="$emit('exit')">
+        <AppIcon name="logout" :size="16" />
+        {{ t('tv.exit') }}
+      </button>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .fb-tv {
   position: relative;
+  min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -465,10 +488,14 @@ const playing = computed(() => round.value?.playback.status === 'playing')
   height: clamp(60px, 10vh, 140px);
   margin-top: auto;
 }
-.fb-tv__exit {
+.fb-tv__corner {
   position: absolute;
   right: 16px;
   bottom: 12px;
+  display: flex;
+  gap: 4px;
+}
+.fb-tv__exit {
   display: inline-flex;
   align-items: center;
   gap: 6px;

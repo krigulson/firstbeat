@@ -213,9 +213,9 @@ integer year.
 
 Ideas, none of them evaluated legally yet:
 
-- **MusicBrainz** — metadata only. Release groups have a first-release date, which could supply
-  `provider_original` years and help verify the built-in catalog. Its API has strict rate limits and
-  requires an identifying User-Agent.
+- **MusicBrainz** — metadata only. **In use since D-015** (`packages/provider-musicbrainz`): supplies the
+  original release year of Spotify tracks (`yearSource: 'reference_database'`). One request per second,
+  identifying User-Agent, frequent 503 "busy" answers → always optional with a fallback.
 - **Apple Music (MusicKit)** and **YouTube** — playback-capable, but both have developer terms and
   attribution/display rules that need the same review as Spotify before any game use.
 

@@ -41,8 +41,8 @@ describe('LeaderboardList', () => {
     const w = render({ players, previousRanks: { a: 1, b: 2, c: 3 }, showChanges: true })
     const up = w.find('.fb-lb__change.is-up')
     const down = w.find('.fb-lb__change.is-down')
-    expect(up.attributes('aria-label')).toBe('Tõusis 1 kohta')
-    expect(down.attributes('aria-label')).toBe('Langes 1 kohta')
+    expect(up.attributes('aria-label')).toBe('Tõusis 1 koha võrra')
+    expect(down.attributes('aria-label')).toBe('Langes 1 koha võrra')
     expect(w.findAll('.fb-lb__change')).toHaveLength(2)
   })
 

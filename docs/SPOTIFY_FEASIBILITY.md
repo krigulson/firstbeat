@@ -203,13 +203,23 @@ The gate:
 - The adapter does not bypass policy, authentication, rate limits or DRM. Audio is played only by
   Spotify's own clients through Spotify Connect.
 
+Also: `createSpotifyDeviceLookup` (which Connect device playback would use, for the host's setup card),
+`resolveSpotifyTrack` (finds the Spotify recording of a built-in or custom song by title + artist, strict
+match) and the optional `SPOTIFY_DEVICE_NAME` preferred device.
+
+The server wires OAuth routes behind the same gate: `/api/spotify/authorize`, `/link` + `/start/:code`
+(one-time link to finish the sign-in on the server computer, D-014), `/callback`, `/status` and
+`/disconnect`. The web app has a host-only Spotify card in the lobby.
+
 Not implemented:
 
 - the Web Playback SDK;
 - playlist import (the `custom` category);
-- persistent encrypted token storage;
-- the server's OAuth routes and provider wiring, which belong to the server (Agent B) and must also stay
-  behind the gate.
+- persistent encrypted token storage (a server restart forgets the connection).
+
+**Local experiments (D-014).** On 2026-12-14 the owner switched Spotify on in a local `.env` to try it
+out, aware that the Developer Policy prohibits games. This is a private, owner-made choice for testing,
+not an approval: nothing in this document changed, and the default stays off.
 
 ## 12. If Spotify grants written approval
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { DEFAULT_ROOM_SETTINGS, roomSettingsSchema, type RoomSettings } from '@firstbeat/shared'
@@ -12,7 +12,9 @@ import { api } from '@/lib/api'
 import { useIdentityStore } from '@/stores/identity'
 import { useProvidersStore } from '@/stores/providers'
 import { useSessionsStore } from '@/stores/sessions'
+import { useSpotifyStore } from '@/stores/spotify'
 import { useToastStore } from '@/stores/toasts'
+import SpotifyConnectCard from './room/SpotifyConnectCard.vue'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -23,8 +25,16 @@ const toasts = useToastStore()
 
 const settings = ref<RoomSettings>(structuredClone(DEFAULT_ROOM_SETTINGS))
 const busy = ref(false)
+const spotify = useSpotifyStore()
+/** Spotify setup happens here, before the room exists (the server keeps the account connected). */
+const spotifyEnabled = computed(() => providers.mode('spotify')?.available === true)
 
 onMounted(() => void providers.load())
+
+/** Once connected (e.g. after the sign-in popup), choose Spotify as the music source. */
+function useSpotify(): void {
+  settings.value = { ...settings.value, playbackMode: 'spotify', catalogSource: 'spotify' }
+}
 
 async function create(): Promise<void> {
   const parsed = roomSettingsSchema.safeParse(settings.value)
@@ -58,7 +68,11 @@ async function create(): Promise<void> {
     <p class="fb-create__hint">{{ t('create.quickStartHint') }}</p>
 
     <form class="fb-create__form" novalidate @submit.prevent="create">
-      <SettingsForm v-model="settings" />
+      <SettingsForm v-model="settings" :spotify-connected="spotify.connected">
+        <template #music>
+          <SpotifyConnectCard v-if="spotifyEnabled" context="create" @connected="useSpotify" />
+        </template>
+      </SettingsForm>
       <div class="fb-create__bar">
         <AppButton type="submit" variant="primary" size="lg" block icon-right="plus" :loading="busy">
           {{ busy ? t('create.creating') : t('create.submit') }}

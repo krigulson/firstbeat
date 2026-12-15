@@ -6,7 +6,14 @@ import type {
   CreateRoomRequest,
   JoinRoomRequest,
   ProviderInfo,
+  ServerInfoResponse,
   SessionResponse,
+  SpotifyDevicesResponse,
+  SpotifyLinkResponse,
+  SpotifyStatusResponse,
+  TvDeviceInfo,
+  TvDevicesResponse,
+  TvOpenResponse,
 } from '@firstbeat/shared'
 import { AppError, isClientErrorCode } from '@/i18n/errors'
 
@@ -31,14 +38,24 @@ function errorFromBody(body: unknown, status: number): AppError {
   return new AppError('UNKNOWN', `HTTP ${status}`)
 }
 
-async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: 'GET' | 'POST',
+  path: string,
+  body?: unknown,
+  token?: string,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<T> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   let res: Response
   try {
     res = await fetch(`${serverOrigin()}${path}`, {
       method,
-      headers: body === undefined ? { Accept: 'application/json' } : { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
       credentials: 'same-origin',
@@ -80,5 +97,35 @@ export const api = {
   },
   providers(): Promise<ProviderInfo> {
     return request<ProviderInfo>('GET', '/api/providers')
+  },
+  serverInfo(): Promise<ServerInfoResponse> {
+    return request<ServerInfoResponse>('GET', '/api/server-info')
+  },
+  tvDevices(token: string, refresh = false): Promise<TvDevicesResponse> {
+    // Searching the network takes a few seconds.
+    return request<TvDevicesResponse>('GET', `/api/tv/devices${refresh ? '?refresh=1' : ''}`, undefined, token, 15_000)
+  },
+  tvAdd(token: string, host: string): Promise<{ device: TvDeviceInfo }> {
+    return request<{ device: TvDeviceInfo }>('POST', '/api/tv/devices', { host }, token)
+  },
+  tvOpen(token: string, deviceId: string): Promise<TvOpenResponse> {
+    // The first time, the TV asks to allow the connection: give the user a minute.
+    return request<TvOpenResponse>('POST', '/api/tv/open', { deviceId }, token, 75_000)
+  },
+  /** Without a token (create screen): the server's Spotify account, no room. */
+  spotifyStatus(token?: string): Promise<SpotifyStatusResponse> {
+    return request<SpotifyStatusResponse>('GET', '/api/spotify/status', undefined, token)
+  },
+  spotifyLink(token?: string): Promise<SpotifyLinkResponse> {
+    return request<SpotifyLinkResponse>('POST', '/api/spotify/link', {}, token)
+  },
+  spotifyDevices(token: string): Promise<SpotifyDevicesResponse> {
+    return request<SpotifyDevicesResponse>('GET', '/api/spotify/devices', undefined, token)
+  },
+  spotifySelectDevice(token: string, deviceId: string | null): Promise<{ ok: true }> {
+    return request<{ ok: true }>('POST', '/api/spotify/device', { deviceId }, token)
+  },
+  spotifyDisconnect(token?: string): Promise<{ ok: true }> {
+    return request<{ ok: true }>('POST', '/api/spotify/disconnect', {}, token)
   },
 }

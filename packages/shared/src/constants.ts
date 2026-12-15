@@ -73,3 +73,6 @@ export type TimingConfig = { -readonly [K in keyof typeof TIMING]: number }
 export function resolveTiming(overrides?: Partial<TimingConfig>): TimingConfig {
   return { ...TIMING, ...overrides }
 }
+
+/** `djId` of every round in Auto DJ mode: not a player, so nobody sits out and everyone may buzz. */
+export const AUTO_DJ_ID = 'auto-dj'

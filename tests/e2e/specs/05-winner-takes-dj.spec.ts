@@ -34,7 +34,7 @@ test('winner takes DJ: the round winner (not the next seat) is announced and pic
   // Round 2: the winner is the DJ, the others wait for them.
   const round2 = await findDj(players)
   expect(round2.dj.name).toBe(winner.name)
-  await expect(winner.page.getByText(winner.t('dj.pointsEarned', { n: 15 }))).toBeVisible()
+  await expect(winner.page.getByText(winner.t('dj.pointsEarned', { n: 15 }, 15))).toBeVisible()
   await expect(winner.page.getByRole('heading', { name: winner.t('dj.youChoose') })).toBeVisible()
   for (const g of round2.guessers) {
     await expectScreen(g, 'waitDj')

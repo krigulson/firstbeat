@@ -74,7 +74,8 @@
     "catalogTitle": "Built-in song catalog",
     "catalogTracks": "{n} songs",
     "manualSummary": "The DJ plays the real song from their own app",
-    "demoSummary": "Synthesized placeholder audio — not the real song"
+    "demoSummary": "Synthesized placeholder audio — not the real song",
+    "spotifyStatusEnabled": "switched on for testing"
   },
   "providerReasons": {
     "not_configured": "Not set up on this server.",
@@ -144,7 +145,10 @@
     "edit": "Edit settings",
     "saved": "Settings saved",
     "readOnly": "Only the host can change settings.",
-    "noCriteria": "Enable at least one thing to guess."
+    "noCriteria": "Enable at least one thing to guess.",
+    "autoDj": "Auto DJ",
+    "autoDjHint": "The game picks the songs and every player guesses. Categories apply.",
+    "autoDjNeedsPlayback": "Auto DJ needs Spotify or demo audio: in manual mode someone has to play the song."
   },
   "categories": {
     "free": "Free choice",
@@ -198,7 +202,8 @@
     "spotifyDesc": "Not available: Spotify's developer policy does not allow games.",
     "recommended": "Recommended",
     "realMusic": "Real music",
-    "synthesized": "Synthesized"
+    "synthesized": "Synthesized",
+    "spotifyDescEnabled": "The server plays the real song through the host's Spotify (Premium needed)."
   },
   "reliability": {
     "reliable": "Reliable",
@@ -373,7 +378,7 @@
   },
   "dj": {
     "youChoose": "You pick the next song!",
-    "pointsEarned": "+{n} points!",
+    "pointsEarned": "+{n} point! | +{n} points!",
     "suggestions": "Suggestions",
     "refresh": "New suggestions",
     "searchPlaceholder": "Or search for a song…",
@@ -496,12 +501,12 @@
     "longestStreak": "Longest streak",
     "bestAccuracy": "Best accuracy",
     "accuracy": "Accuracy",
-    "correctCount": "{n} correct",
-    "streakRounds": "{n} rounds",
+    "correctCount": "{n} correct | {n} correct",
+    "streakRounds": "{n} round | {n} rounds",
     "playAgain": "Play again",
     "returnToLobby": "Back to lobby",
     "waitingForHost": "Waiting for the host…",
-    "roundsPlayed": "{n} rounds played",
+    "roundsPlayed": "{n} round played | {n} rounds played",
     "podium": "Podium"
   },
   "host": {
@@ -560,7 +565,11 @@
     "picking": "{name} is picking a song…",
     "answering": "{name} is answering…",
     "soundDevice": "This TV plays the demo audio",
-    "exit": "Exit TV mode"
+    "exit": "Exit TV mode",
+    "fullscreen": "Fullscreen",
+    "exitFullscreen": "Exit fullscreen",
+    "effectsLite": "Effects: lite",
+    "effectsFull": "Effects: full"
   },
   "notices": {
     "generic": "Heads up!",
@@ -569,5 +578,120 @@
     "player_left": "{name} left",
     "player_kicked": "{name} was removed",
     "game_started": "Game on!"
+  },
+  "spotify": {
+    "title": "Spotify",
+    "connected": "Connected",
+    "notConnected": "Not connected",
+    "intro": "Connect your Spotify Premium account and FIRSTBEAT starts every song itself on your Spotify device (e.g. a computer or speaker). The connection is remembered for all later games.",
+    "connect": "Connect Spotify",
+    "linkTitle": "On the computer running the FIRSTBEAT server, open this address in a browser:",
+    "linkHint": "Spotify only allows signing in from that computer. The link works once and expires in 10 minutes.",
+    "waiting": "Waiting for Spotify…",
+    "copy": "Copy link",
+    "device": "Playing on: {name}",
+    "deviceProblems": {
+      "no_device": "No Spotify device found. Open Spotify on the computer or speaker, play something for a moment, then tap “Check again”.",
+      "not_authorized": "The Spotify connection expired. Disconnect and connect again.",
+      "premium_required": "Playing through Spotify needs a Premium account.",
+      "rate_limited": "Spotify asks us to wait a moment. Try again shortly.",
+      "error": "Couldn't check the Spotify device.",
+      "forbidden": "Spotify refused (403). Check that your account has Premium and is added under “User Management” in your Spotify developer app.",
+      "picked_device_missing": "The chosen Spotify device isn't available right now (e.g. the TV's Spotify app was put to sleep when the TV opened its browser). Pick another device or “Choose automatically”."
+    },
+    "checkAgain": "Check again",
+    "use": "Use Spotify",
+    "nowInUse": "Songs now play through Spotify",
+    "inUse": "The server plays every song through the host's Spotify. The DJ searches all of Spotify; each song's original release year comes from the public MusicBrainz database.",
+    "useManual": "Back to manual mode",
+    "disconnect": "Disconnect",
+    "screenWarning": "The Spotify app shows the playing song's name — keep that device's screen hidden from the players.",
+    "testingNote": "Switched on for testing. Spotify's Developer Policy does not allow games, so use this only for private experiments.",
+    "connectedToast": "Spotify connected",
+    "errorToast": "Couldn't connect Spotify",
+    "connectInLobby": "Connect your Spotify account first (below).",
+    "playbackErrors": {
+      "no_device": "No Spotify device found. Open Spotify on the computer or speaker and tap “Resume game”.",
+      "premium_required": "Playing through Spotify needs a Premium account.",
+      "not_authorized": "The Spotify connection expired. Reconnect Spotify or skip the round.",
+      "unsupported_track": "This song wasn't found on Spotify. Skip the round.",
+      "playback_not_confirmed": "Spotify didn't confirm that the song is playing. Check the device and tap “Resume game”.",
+      "rate_limited": "Spotify asks us to wait a moment. Try again shortly.",
+      "provider_error": "Spotify reported an error. Try again or skip the round.",
+      "provider_unavailable": "Spotify isn't available on this server.",
+      "forbidden": "Spotify refused the request (403). Check that your account has Premium and is added under “User Management” in your Spotify developer app.",
+      "bad_request": "Spotify didn't accept the request (400). Skip the round.",
+      "spotify_unavailable": "Spotify's service returned an error. Try again in a moment.",
+      "network_error": "The server can't reach Spotify. Check the computer's internet connection.",
+      "picked_device_missing": "The chosen Spotify device isn't available, so the music didn't start. Pick another device or use the automatic choice."
+    },
+    "result": {
+      "connectedTitle": "Spotify is connected",
+      "connectedBody": "Go back to your phone — the FIRSTBEAT lobby now shows Spotify. You can close this window.",
+      "errorTitle": "Couldn't connect Spotify",
+      "errorBody": "Tap “Connect Spotify” on your phone to try again.",
+      "expiredTitle": "This link has expired or was already used",
+      "expiredBody": "Get a new link on your phone (“Connect Spotify”)."
+    },
+    "popupOpened": "Sign in to Spotify in the window that opened. It closes itself once connected.",
+    "popupBlocked": "The browser blocked the window. Open the sign-in here:",
+    "openAgain": "Open the sign-in window again",
+    "openSignIn": "Open Spotify sign-in",
+    "chooseDevice": "Choose where the music plays",
+    "deviceRestricted": "Spotify doesn't allow remote control",
+    "deviceActive": "active",
+    "deviceMissing": "Device not listed? Open Spotify on it (e.g. the TV's Spotify app) with the same account, play something for a moment, then refresh.",
+    "refreshDevices": "Refresh devices",
+    "deviceAuto": "Choose automatically",
+    "useAutoDevice": "Play on the active Spotify device"
+  },
+  "tvHelp": {
+    "link": "How to show it on a TV?",
+    "title": "Game on the TV",
+    "intro": "The TV only shows what everyone may see. A web page can't start AirPlay or Chromecast by itself, but your computer can.",
+    "openWindow": "Open the TV window on this computer",
+    "airplayTitle": "AirPlay (Mac + Apple TV or AirPlay TV)",
+    "airplay1": "On the Mac menu bar: Control Center → Screen Mirroring → choose the TV. This is a macOS feature and works with any browser, Chrome included.",
+    "airplay2": "Choose “Use As Separate Display” and drag the TV window onto the TV.",
+    "airplay3": "Click “Fullscreen” in the TV window. Spotify audio can then play through the TV too.",
+    "airplayWarn": "If you play on the same Mac, don't mirror the whole screen: the TV would also show your DJ view with the song.",
+    "castTitle": "Chromecast / Google TV",
+    "cast": "Open the TV window in Chrome → menu ⋮ → “Cast…” → choose the TV.",
+    "browserTitle": "The TV's own browser",
+    "browser": "Open this address in the TV's browser:",
+    "browserCode": "and enter the room code {code}.",
+    "ipadTitle": "AirPlay from an iPad or a spare iPhone",
+    "ipad": "On that device, open the TV address (below) in Safari and enter the room code, then Control Center → Screen Mirroring → choose the TV. Use a device nobody plays on."
+  },
+  "tvCast": {
+    "show": "Show on TV",
+    "showOn": "Show on {name}",
+    "opened": "The TV is opening the game",
+    "opening": "Sending the game to the TV…",
+    "openingFirst": "The first time, the TV asks for permission: choose “Allow” on the TV.",
+    "added": "TV added",
+    "addFailed": "That is not a home-network IP address.",
+    "helpTitle": "LG TV: one click",
+    "helpBody": "The server looks for LG (webOS) TVs on your home network. The TV must be on. The first time, the TV asks for permission — choose “Allow”; after that the lobby's “Show on TV” button is enough.",
+    "none": "No TV found. Turn the TV on and search again, or add it by IP address.",
+    "search": "Search for TVs again",
+    "ipLabel": "TV's IP address",
+    "add": "Add",
+    "ipHint": "The TV shows its IP address under Settings → General → Network → Wi-Fi/Wired connection → Advanced settings.",
+    "results": {
+      "unreachable": "The TV didn't answer. Is it on and on the same network? Connecting mobile apps (LG Connect Apps) must be allowed in the TV's settings.",
+      "rejected": "The TV refused. Try again and choose “Allow” on the TV.",
+      "timeout": "Nobody answered the permission question on the TV.",
+      "cert_changed": "The TV's security certificate changed since pairing, so for safety I didn't connect.",
+      "failed": "The TV didn't open the game.",
+      "not_found": "TV not found. Search again.",
+      "busy": "The game is already being sent to this TV.",
+      "no_lan_address": "The server doesn't know its home-network address."
+    }
+  },
+  "autoDj": {
+    "picking": "Auto DJ is picking a song…",
+    "hint": "Everyone guesses this time — get ready!",
+    "summary": "the game picks, everyone guesses"
   }
 }

@@ -40,6 +40,11 @@ export const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/spotify/:result',
+    name: 'spotify-result',
+    component: () => import('@/screens/SpotifyResultView.vue'),
+  },
+  {
     path: '/tv/:code?',
     name: 'tv',
     component: () => import('@/screens/TvView.vue'),

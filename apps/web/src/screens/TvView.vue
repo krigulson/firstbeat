@@ -120,9 +120,11 @@ function exit(): void {
 
 <style scoped>
 .fb-tvview {
+  min-height: 100vh;
   min-height: 100dvh;
 }
 .fb-tvview__loading {
+  min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -135,6 +137,7 @@ function exit(): void {
   animation: fb-pulse-soft 1.4s ease-in-out infinite;
 }
 .fb-tvview__connect {
+  min-height: 100vh;
   min-height: 100dvh;
   max-width: 520px;
   margin: 0 auto;

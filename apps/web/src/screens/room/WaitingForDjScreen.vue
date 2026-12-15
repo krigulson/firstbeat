@@ -6,11 +6,14 @@ import EqualizerBars from '@/design-system/components/EqualizerBars.vue'
 import LeaderboardList from '@/design-system/components/LeaderboardList.vue'
 import PlayerAvatar from '@/design-system/components/PlayerAvatar.vue'
 import AppCard from '@/design-system/components/AppCard.vue'
+import { AUTO_DJ_ID } from '@firstbeat/shared'
+import AppIcon from '@/design-system/components/AppIcon.vue'
 import { useRoomStore } from '@/stores/room'
 
 const room = useRoomStore()
 const { t } = useI18n()
 const dj = computed(() => room.dj)
+const autoDj = computed(() => room.round?.djId === AUTO_DJ_ID)
 const locked = computed(() => !!room.round?.trackSelected)
 const totalMs = computed(() => (room.publicState?.settings.trackSelectionTimeSec ?? 30) * 1000)
 </script>
@@ -21,13 +24,14 @@ const totalMs = computed(() => (room.publicState?.settings.trackSelectionTimeSec
       <div class="fb-wait__avatar">
         <span class="fb-wait__pulse" aria-hidden="true" />
         <span class="fb-wait__pulse fb-wait__pulse--2" aria-hidden="true" />
-        <PlayerAvatar v-if="dj" :avatar="dj.avatar" :size="116" dj highlight />
+        <span v-if="autoDj" class="fb-wait__auto" aria-hidden="true"><AppIcon name="sparkles" :size="56" /></span>
+        <PlayerAvatar v-else-if="dj" :avatar="dj.avatar" :size="116" dj highlight />
       </div>
       <h1 class="fb-wait__title">
-        {{ locked ? t('dj.trackSelected') : t('dj.waitingTitle', { name: dj?.name ?? '' }) }}
+        {{ locked ? t('dj.trackSelected') : autoDj ? t('autoDj.picking') : t('dj.waitingTitle', { name: dj?.name ?? '' }) }}
       </h1>
-      <p class="fb-wait__hint">{{ t('dj.waitingHint') }}</p>
-      <CountdownRing v-if="!locked" :deadline="room.publicState?.deadline ?? null" :total-ms="totalMs" :size="64" />
+      <p class="fb-wait__hint">{{ autoDj ? t('autoDj.hint') : t('dj.waitingHint') }}</p>
+      <CountdownRing v-if="!locked && !autoDj" :deadline="room.publicState?.deadline ?? null" :total-ms="totalMs" :size="64" />
     </div>
     <AppCard padding="sm" class="fb-wait__board">
       <LeaderboardList
@@ -102,5 +106,15 @@ const totalMs = computed(() => (room.publicState?.settings.trackSelectionTimeSec
     animation: none;
     opacity: 0.4;
   }
+}
+.fb-wait__auto {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  background: var(--fb-gradient-primary);
+  color: #fff;
 }
 </style>

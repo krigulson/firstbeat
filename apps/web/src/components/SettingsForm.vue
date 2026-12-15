@@ -25,7 +25,10 @@ import CategoryPicker from './CategoryPicker.vue'
 
 const model = defineModel<RoomSettings>({ required: true })
 
-withDefaults(defineProps<{ showRoomName?: boolean; disabled?: boolean }>(), { showRoomName: true, disabled: false })
+const props = withDefaults(
+  defineProps<{ showRoomName?: boolean; disabled?: boolean; /** The room has a connected Spotify account. */ spotifyConnected?: boolean }>(),
+  { showRoomName: true, disabled: false, spotifyConnected: false },
+)
 
 const { t } = useI18n()
 const providers = useProvidersStore()
@@ -47,6 +50,15 @@ const rounds = field('rounds')
 const answerTimeSec = field('answerTimeSec')
 const trackSelectionTimeSec = field('trackSelectionTimeSec')
 const djRotation = field('djRotation')
+/** Auto DJ: the game picks every song and everyone guesses. Needs playback no player operates. */
+const autoDjAllowed = computed(() => model.value.playbackMode !== 'manual')
+const autoDj = computed<boolean>({
+  get: () => model.value.djMode === 'auto',
+  set: (on) => {
+    model.value = { ...model.value, djMode: on && autoDjAllowed.value ? 'auto' : 'players' }
+  },
+})
+const autoDjHint = computed(() => (autoDjAllowed.value ? t('settings.autoDjHint') : t('settings.autoDjNeedsPlayback')))
 const validationMode = field('validationMode')
 const yearTolerance = field('yearTolerance')
 const stealingEnabled = field('stealingEnabled')
@@ -113,18 +125,31 @@ const playbackModes = computed(() =>
   PLAYBACK_MODES.map((mode) => {
     const info = providers.mode(mode)
     // Spotify is never selectable unless the server says it is available.
-    const available = info ? info.available : mode !== 'spotify'
-    return {
-      mode,
-      available,
-      reason: !available ? (info ? providerReasonMessage(info.unavailableReason) : t('playbackModes.spotifyDesc')) : null,
-    }
+    const serverAvailable = info ? info.available : mode !== 'spotify'
+    // …and the room's host has connected an account (in the lobby; a new room has none yet).
+    const needsConnect = mode === 'spotify' && serverAvailable && !props.spotifyConnected
+    const available = serverAvailable && !needsConnect
+    const reason = needsConnect
+      ? t('spotify.connectInLobby')
+      : !available
+        ? info
+          ? providerReasonMessage(info.unavailableReason)
+          : t('playbackModes.spotifyDesc')
+        : null
+    return { mode, available, reason }
   }),
 )
 
 function pickMode(mode: PlaybackMode, available: boolean): void {
   if (!available) return
-  model.value = { ...model.value, playbackMode: mode }
+  // Spotify mode searches Spotify itself; the other modes use the built-in catalog. Manual playback
+  // needs a person who plays the song, so it cannot be combined with Auto DJ.
+  model.value = {
+    ...model.value,
+    playbackMode: mode,
+    catalogSource: mode === 'spotify' ? 'spotify' : 'builtin',
+    djMode: mode === 'manual' ? 'players' : model.value.djMode,
+  }
 }
 
 const secs = (n: number) => t('common.seconds', { n })
@@ -143,6 +168,45 @@ const pts = (n: number) => t('common.pointsShort', { n })
         autocapitalize="sentences"
         :disabled="disabled"
       />
+    </section>
+
+    <section class="fb-settings__block">
+      <h3 class="fb-settings__h">{{ t('settings.playbackMode') }}</h3>
+      <div class="fb-settings__modes" role="radiogroup" :aria-label="t('settings.playbackMode')">
+        <button
+          v-for="m in playbackModes"
+          :key="m.mode"
+          type="button"
+          role="radio"
+          class="fb-settings__mode"
+          :class="{ 'is-on': model.playbackMode === m.mode, 'is-off': !m.available }"
+          :aria-checked="model.playbackMode === m.mode"
+          :aria-disabled="!m.available"
+          :disabled="disabled"
+          @click="pickMode(m.mode, m.available)"
+        >
+          <span class="fb-settings__mode-icon" :class="`is-${m.mode}`">
+            <AppIcon :name="m.mode === 'manual' ? 'speaker' : m.mode === 'demo' ? 'sparkles' : 'radio'" :size="20" />
+          </span>
+          <span class="fb-settings__mode-text">
+            <span class="fb-settings__mode-title">
+              {{ t(`playbackModes.${m.mode}`) }}
+              <AppPill v-if="m.mode === 'manual'" tone="success" size="sm">{{ t('playbackModes.recommended') }}</AppPill>
+              <AppPill v-else-if="m.mode === 'demo'" tone="muted" size="sm">{{ t('playbackModes.synthesized') }}</AppPill>
+            </span>
+            <span class="fb-settings__mode-desc">{{ m.reason ?? t(m.mode === 'spotify' ? 'playbackModes.spotifyDescEnabled' : `playbackModes.${m.mode}Desc`) }}</span>
+          </span>
+          <span class="fb-settings__radio" aria-hidden="true" />
+        </button>
+      </div>
+      <!-- e.g. the Spotify connection on the create screen, right under the music choice -->
+      <slot name="music" />
+    </section>
+
+    <section class="fb-settings__block">
+      <SettingsRow icon="sparkles" :label="t('settings.autoDj')" :hint="autoDjHint" data-testid="auto-dj-row">
+        <AppToggle v-model="autoDj" :label="t('settings.autoDj')" hide-label :disabled="disabled || !autoDjAllowed" />
+      </SettingsRow>
     </section>
 
     <section class="fb-settings__block">
@@ -203,7 +267,7 @@ const pts = (n: number) => t('common.pointsShort', { n })
         <AppStepper v-model="rounds" :label="t('settings.rounds')" :min="1" :max="50" :disabled="disabled" />
       </SettingsRow>
 
-      <SettingsRow icon="swap" :label="t('settings.djRotation')" stacked>
+      <SettingsRow v-if="!autoDj" icon="swap" :label="t('settings.djRotation')" stacked>
         <AppSelect v-model="djRotation" :label="t('settings.djRotation')" :options="djOptions" :disabled="disabled" />
       </SettingsRow>
 
@@ -270,36 +334,6 @@ const pts = (n: number) => t('common.pointsShort', { n })
       </div>
     </section>
 
-    <section class="fb-settings__block">
-      <h3 class="fb-settings__h">{{ t('settings.playbackMode') }}</h3>
-      <div class="fb-settings__modes" role="radiogroup" :aria-label="t('settings.playbackMode')">
-        <button
-          v-for="m in playbackModes"
-          :key="m.mode"
-          type="button"
-          role="radio"
-          class="fb-settings__mode"
-          :class="{ 'is-on': model.playbackMode === m.mode, 'is-off': !m.available }"
-          :aria-checked="model.playbackMode === m.mode"
-          :aria-disabled="!m.available"
-          :disabled="disabled"
-          @click="pickMode(m.mode, m.available)"
-        >
-          <span class="fb-settings__mode-icon" :class="`is-${m.mode}`">
-            <AppIcon :name="m.mode === 'manual' ? 'speaker' : m.mode === 'demo' ? 'sparkles' : 'radio'" :size="20" />
-          </span>
-          <span class="fb-settings__mode-text">
-            <span class="fb-settings__mode-title">
-              {{ t(`playbackModes.${m.mode}`) }}
-              <AppPill v-if="m.mode === 'manual'" tone="success" size="sm">{{ t('playbackModes.recommended') }}</AppPill>
-              <AppPill v-else-if="m.mode === 'demo'" tone="muted" size="sm">{{ t('playbackModes.synthesized') }}</AppPill>
-            </span>
-            <span class="fb-settings__mode-desc">{{ m.reason ?? t(`playbackModes.${m.mode}Desc`) }}</span>
-          </span>
-          <span class="fb-settings__radio" aria-hidden="true" />
-        </button>
-      </div>
-    </section>
   </div>
 </template>
 

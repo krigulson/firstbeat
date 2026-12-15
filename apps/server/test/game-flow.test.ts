@@ -5,8 +5,10 @@
  */
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { ServerPlaybackProvider } from '@firstbeat/music-provider'
 import type { AnswerInput, PublicRoomState, Track, TrackCandidate } from '@firstbeat/shared'
-import { FAKE_TRACKS, createFakeProviders } from './helpers/fake-providers'
+import { AUTO_DJ_ID } from '@firstbeat/shared'
+import { FAKE_TRACKS, createFakeCatalog, createFakeEnabledSpotifyGate, createFakeProviders, makeTrack } from './helpers/fake-providers'
 import { type GameHarness, connectSpectator, isEngineImplemented, setupGame } from './helpers/game-harness'
 import { ManualClock } from './helpers/manual-clock'
 import { TestClient, joinRoom, sleep, startTestServer, testConfig, until } from './helpers/test-server'
@@ -28,6 +30,12 @@ async function startGame(h: GameHarness): Promise<void> {
   const res = await h.host.request('game:start')
   expect(res).toEqual({ ok: true })
   await h.host.waitForPhase('DJ_SELECTION')
+}
+
+/** Auto DJ: no DJ announcement, the game goes straight to its own song pick. */
+async function startGameAuto(h: GameHarness): Promise<void> {
+  const res = await h.host.request('game:start')
+  expect(res).toEqual({ ok: true })
 }
 
 /** DJ_SELECTION → TRACK_SELECTION; returns the DJ client once suggestions are loaded. */
@@ -460,6 +468,175 @@ describe.skipIf(!ENGINE_READY)('Gameplay with the real engine', () => {
       other.close()
       await h2.close()
     }
+  })
+})
+
+describe.skipIf(!ENGINE_READY)('Server-driven (Spotify) playback with the real engine (D-014)', () => {
+  it('plays a round on the server provider once the host has connected Spotify', async () => {
+    const calls: string[] = []
+    const capabilities = {
+      mode: 'spotify',
+      execution: 'server_api',
+      isRealAudio: true,
+      startAtPosition: true,
+      pauseResume: true,
+      seek: true,
+      requiresUserAuth: true,
+      requiresPremium: true,
+    } as const
+    const playback: ServerPlaybackProvider = {
+      mode: 'spotify',
+      capabilities,
+      availability: async () => ({ available: true }),
+      createSession: ({ report }) => ({
+        capabilities,
+        availability: async () => ({ available: true }),
+        prepare: async (commandId, roundNumber, track) => {
+          calls.push(`prepare:${track.id}`)
+          report({ commandId, roundNumber, status: 'ready' })
+        },
+        play: async (commandId, roundNumber, _at, fromClipMs) => {
+          calls.push('play')
+          report({ commandId, roundNumber, status: 'playing', positionMs: fromClipMs })
+        },
+        pause: async (commandId, roundNumber) => {
+          calls.push('pause')
+          report({ commandId, roundNumber, status: 'paused' })
+        },
+        stop: async (commandId, roundNumber) => {
+          calls.push('stop')
+          report({ commandId, roundNumber, status: 'stopped' })
+        },
+        dispose: async () => {},
+      }),
+    }
+    const spotify = createFakeEnabledSpotifyGate({ playback })
+    const h = await game({
+      playerCount: 3,
+      deps: { providers: createFakeProviders({ spotify }) },
+      hostAutoPlayback: false,
+    })
+
+    // Not connected yet → spotify mode is refused.
+    expect(await h.host.request('room:updateSettings', { playbackMode: 'spotify' })).toEqual({
+      ok: false,
+      error: { code: 'PROVIDER_UNAVAILABLE' },
+    })
+    spotify.connected.add(`room:${h.sessions[0]!.roomId}`)
+    expect(await h.host.request('room:updateSettings', { playbackMode: 'spotify' })).toEqual({ ok: true })
+    const lobby = await h.host.waitForState((st) => st.settings.playbackMode === 'spotify' && st.canStart.ok, 'spotify ready')
+    expect(lobby.playbackSetup.status).toBe('ready')
+
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    // A DJ may also type a song in Spotify mode (it is looked up on Spotify when played).
+    expect(dj.priv.dj?.customEntryAllowed).toBe(true)
+    const track = await selectFirst(h, dj)
+    const listening = await toListening(h)
+    expect(listening.round?.playback).toMatchObject({ mode: 'spotify', status: 'playing', isRealAudio: true })
+    expect(calls).toEqual([`prepare:${track.id}`, 'play'])
+    // The server plays: no participant device ever receives a playback command or the track.
+    for (const c of h.all) expect(c.commands).toEqual([])
+
+    const guesser = h.all.find((c) => c.id !== dj.id)!
+    expect((await buzz(guesser)).ok).toBe(true)
+    await h.host.waitForPhase('BUZZ_LOCKED')
+    await until(() => calls.includes('pause'), 3_000, 'server pause')
+  })
+})
+
+describe.skipIf(!ENGINE_READY)('Auto DJ with the real engine', () => {
+  it('picks every song itself so all players guess (demo playback)', async () => {
+    const h = await game({ playerCount: 3, settings: { djMode: 'auto', playbackMode: 'demo', rounds: 2 } })
+    await h.host.request('room:setPlaybackController', { participantId: h.host.id })
+    await startGameAuto(h)
+    const st = await h.host.waitForState((x) => x.phase === 'COUNTDOWN', 'auto pick → countdown')
+    expect(st.round?.djId).toBe(AUTO_DJ_ID)
+    // Nobody is DJ: no player ever gets the DJ view or suggestions.
+    for (const c of h.all) expect(c.priv?.isDj ?? false).toBe(false)
+    const listening = await toListening(h)
+    expect([...listening.round!.buzzer.eligiblePlayerIds].sort()).toEqual(h.all.map((c) => c.id).sort())
+    expect((await buzz(h.host)).ok).toBe(true)
+  })
+
+  it('in Spotify mode takes songs from Spotify and checks the decade against the original year', async () => {
+    // Both songs came back for "1980s" (album date), but MusicBrainz says the first was released in 1975.
+    const tracks = [
+      makeTrack(1, { id: 'spotify:AAAAAAAAAAAAAAAAAAAAAA', provider: 'spotify', title: 'Old song on an 80s compilation', originalYear: 1986, tags: { genres: [], regions: [], themes: [] } }),
+      makeTrack(2, { id: 'spotify:BBBBBBBBBBBBBBBBBBBBBB', provider: 'spotify', title: 'Real 80s song', originalYear: 1984, tags: { genres: [], regions: [], themes: [] } }),
+    ]
+    const years: Record<string, number> = { 'Old song on an 80s compilation': 1975, 'Real 80s song': 1983 }
+    const prepared: Array<{ title: string; year: number | null }> = []
+    const capabilities = {
+      mode: 'spotify', execution: 'server_api', isRealAudio: true, startAtPosition: true,
+      pauseResume: true, seek: true, requiresUserAuth: true, requiresPremium: true,
+    } as const
+    const playback: ServerPlaybackProvider = {
+      mode: 'spotify',
+      capabilities,
+      availability: async () => ({ available: true }),
+      createSession: ({ report }) => ({
+        capabilities,
+        availability: async () => ({ available: true }),
+        prepare: async (commandId, roundNumber, track) => {
+          prepared.push({ title: track.title, year: track.originalYear })
+          report({ commandId, roundNumber, status: 'ready' })
+        },
+        play: async (commandId, roundNumber) => report({ commandId, roundNumber, status: 'playing', positionMs: 0 }),
+        pause: async (commandId, roundNumber) => report({ commandId, roundNumber, status: 'paused' }),
+        stop: async (commandId, roundNumber) => report({ commandId, roundNumber, status: 'stopped' }),
+        dispose: async () => {},
+      }),
+    }
+    const spotify = createFakeEnabledSpotifyGate({ playback })
+    const catalog = createFakeCatalog(tracks)
+    const providers = {
+      ...createFakeProviders({ spotify, catalog }),
+      originalYears: { originalYear: async (title: string) => years[title] ?? null },
+    }
+    const h = await game({ playerCount: 2, deps: { providers }, hostAutoPlayback: false })
+    spotify.connected.add('account')
+    expect(await h.host.request('room:updateSettings', { playbackMode: 'spotify', djMode: 'auto', categoryIds: ['1980s'] })).toEqual({ ok: true })
+    await startGameAuto(h)
+    await toListening(h)
+    expect(prepared).toEqual([{ title: 'Real 80s song', year: 1983 }])
+  })
+
+  it('in Spotify mode skips songs Spotify does not have instead of stalling the round', async () => {
+    const tracks = [makeTrack(1, { title: 'Zyx NOT-ON-SPOTIFY one' }), makeTrack(2), makeTrack(3)]
+    const prepared: string[] = []
+    const capabilities = {
+      mode: 'spotify', execution: 'server_api', isRealAudio: true, startAtPosition: true,
+      pauseResume: true, seek: true, requiresUserAuth: true, requiresPremium: true,
+    } as const
+    const playback: ServerPlaybackProvider = {
+      mode: 'spotify',
+      capabilities,
+      availability: async () => ({ available: true }),
+      createSession: ({ report }) => ({
+        capabilities,
+        availability: async () => ({ available: true }),
+        prepare: async (commandId, roundNumber, track) => {
+          prepared.push(track.title)
+          report({ commandId, roundNumber, status: 'ready' })
+        },
+        play: async (commandId, roundNumber) => report({ commandId, roundNumber, status: 'playing', positionMs: 0 }),
+        pause: async (commandId, roundNumber) => report({ commandId, roundNumber, status: 'paused' }),
+        stop: async (commandId, roundNumber) => report({ commandId, roundNumber, status: 'stopped' }),
+        dispose: async () => {},
+      }),
+    }
+    const spotify = createFakeEnabledSpotifyGate({ playback })
+    const h = await game({
+      playerCount: 2,
+      deps: { providers: createFakeProviders({ spotify, catalog: createFakeCatalog(tracks) }) },
+      hostAutoPlayback: false,
+    })
+    spotify.connected.add(`room:${h.sessions[0]!.roomId}`)
+    expect(await h.host.request('room:updateSettings', { playbackMode: 'spotify', djMode: 'auto' })).toEqual({ ok: true })
+    await startGameAuto(h)
+    await toListening(h)
+    expect(prepared).toEqual([tracks[1]!.title])
   })
 })
 

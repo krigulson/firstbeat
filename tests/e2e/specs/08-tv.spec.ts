@@ -39,7 +39,11 @@ test('TV mode: lobby invite, leaderboard/round/category, never hidden info befor
   await expectTvPhase(tv, 'LOBBY')
   await expect(tv.page.getByRole('img', { name: t('lobby.qrAlt', { code }) })).toBeVisible()
   await expect(tv.page.locator('.fb-tv__code')).toHaveText(code)
-  const joinHost = new URL(tv.page.url()).host
+  // The TV page runs on 127.0.0.1 here: the invite must name an address other devices can reach,
+  // i.e. the server's home-network address (D-016), not the loopback one.
+  const pageOrigin = new URL(tv.page.url()).origin
+  const info = (await (await tv.page.request.get(`${pageOrigin}/api/server-info`)).json()) as { lanOrigins: string[] }
+  const joinHost = new URL(info.lanOrigins[0] ?? pageOrigin).host
   await expect(tv.page.getByText(t('tv.joinAt', { url: `${joinHost}/join/${code}` }))).toBeVisible()
   for (const p of players)
     await expect(

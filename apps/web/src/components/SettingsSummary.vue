@@ -19,7 +19,9 @@ const rows = computed<Array<{ icon: IconName; label: string; value: string }>>((
     { icon: 'equalizer', label: t('settings.clipLength'), value: t('common.seconds', { n: s.clipDurationSec }) },
     { icon: 'bars', label: t('settings.rounds'), value: String(s.rounds) },
     { icon: 'timer', label: t('settings.answerTime'), value: t('common.seconds', { n: s.answerTimeSec }) },
-    { icon: 'swap', label: t('settings.djRotation'), value: t(`djRotation.${s.djRotation}`) },
+    s.djMode === 'auto'
+      ? { icon: 'sparkles', label: t('settings.autoDj'), value: t('autoDj.summary') }
+      : { icon: 'swap', label: t('settings.djRotation'), value: t(`djRotation.${s.djRotation}`) },
     { icon: 'eye', label: t('settings.validationMode'), value: t(`validationModes.${s.validationMode}`) },
     { icon: 'check-circle', label: t('settings.stealing'), value: s.stealingEnabled ? t('common.on') : t('common.off') },
     { icon: 'shuffle', label: t('settings.randomClipStart'), value: s.randomClipStart ? t('common.on') : t('common.off') },

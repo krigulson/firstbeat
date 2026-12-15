@@ -7,6 +7,8 @@ import { randomSeed } from '../security/tokens'
 
 export const SUGGESTION_COUNT = 6
 export const SEARCH_RESULT_LIMIT = 20
+/** How long a DJ's selection may wait for the original release year. */
+export const ORIGINAL_YEAR_BUDGET_MS = 6_000
 /** Upper bound of search results remembered per (room, round, DJ). */
 const MAX_CACHED_RESULTS = 200
 
@@ -101,6 +103,23 @@ export class CatalogService {
     const cache = this.searchCache.get(params.roomId)
     if (!cache || cache.roundNumber !== params.roundNumber || cache.djId !== params.djId) return null
     return cache.tracks.get(params.candidateId) ?? null
+  }
+
+  /**
+   * Spotify only knows the album date of a track (often a remaster or compilation). Before a
+   * Spotify track is locked in, ask the public reference database (MusicBrainz) for the recording's
+   * first release. Waits at most `budgetMs`; on any failure the provider year stays, marked
+   * approximate as before.
+   */
+  async withOriginalYear(track: Track, budgetMs = ORIGINAL_YEAR_BUDGET_MS): Promise<Track> {
+    const lookup = this.providers.originalYears
+    if (!lookup || track.provider !== 'spotify' || track.yearSource === 'reference_database') return track
+    const year = await Promise.race([
+      lookup.originalYear(track.title, track.artists).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), budgetMs).unref?.()),
+    ])
+    if (year == null) return track
+    return { ...track, originalYear: year, yearSource: 'reference_database', yearReliability: 'reliable' }
   }
 
   createCustomTrack(input: CustomTrackInput): Track {
