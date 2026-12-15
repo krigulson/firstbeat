@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { DEFAULT_ROOM_SETTINGS, roomSettingsSchema, type RoomSettings } from '@firstbeat/shared'
+import { DEFAULT_ROOM_SETTINGS, roomSettingsSchema, type RoomPlaylist, type RoomSettings } from '@firstbeat/shared'
 import SettingsForm from '@/components/SettingsForm.vue'
 import AppButton from '@/design-system/components/AppButton.vue'
 import IconButton from '@/design-system/components/IconButton.vue'
@@ -24,6 +24,7 @@ const sessions = useSessionsStore()
 const toasts = useToastStore()
 
 const settings = ref<RoomSettings>(structuredClone(DEFAULT_ROOM_SETTINGS))
+const playlists = ref<RoomPlaylist[]>([])
 const busy = ref(false)
 const spotify = useSpotifyStore()
 /** Spotify setup happens here, before the room exists (the server keeps the account connected). */
@@ -44,7 +45,12 @@ async function create(): Promise<void> {
   }
   busy.value = true
   try {
-    const session = await api.createRoom({ profile: identity.profile, settings: parsed.data })
+    const usePlaylists = parsed.data.songSource === 'playlists' && parsed.data.playbackMode === 'spotify'
+    const session = await api.createRoom({
+      profile: identity.profile,
+      settings: parsed.data,
+      ...(usePlaylists ? { playlists: playlists.value } : {}),
+    })
     sessions.save(session)
     // push (not replace): browser Back from the room must hit the in-app leave confirmation.
     await router.push({ name: 'room', params: { code: session.code } })
@@ -68,7 +74,7 @@ async function create(): Promise<void> {
     <p class="fb-create__hint">{{ t('create.quickStartHint') }}</p>
 
     <form class="fb-create__form" novalidate @submit.prevent="create">
-      <SettingsForm v-model="settings" :spotify-connected="spotify.connected">
+      <SettingsForm v-model="settings" v-model:playlists="playlists" :spotify-connected="spotify.connected">
         <template #music>
           <SpotifyConnectCard v-if="spotifyEnabled" context="create" @connected="useSpotify" />
         </template>

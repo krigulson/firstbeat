@@ -21,6 +21,7 @@ const status = (connected: boolean, sameDevice = false): SpotifyStatusResponse =
   connected,
   device: connected ? { status: 'ok', name: 'MacBook', type: 'Computer' } : null,
   sameDevice,
+  canReadPlaylists: connected,
 })
 const linkRes = (sameDevice = false): SpotifyLinkResponse => ({
   url: 'http://127.0.0.1:3001/api/sp/K7F8QX2M',

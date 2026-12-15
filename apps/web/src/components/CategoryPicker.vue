@@ -11,6 +11,7 @@ import {
 } from '@firstbeat/shared'
 import AppIcon from '@/design-system/components/AppIcon.vue'
 import AppPill from '@/design-system/components/AppPill.vue'
+import { CATEGORY_PRESETS, sameCategories } from '@/lib/category-presets'
 import { categoryGradient, categoryIcon } from '@/lib/game'
 import { useProvidersStore } from '@/stores/providers'
 
@@ -47,6 +48,14 @@ function reliability(id: CategoryId): MetadataReliability | null {
 }
 
 const comboReliability = computed(() => providers.reliabilityFor(model.value))
+
+/** Quick sub-categories of a chosen category, e.g. "Eesti 90ndad" under "Eesti muusika". */
+const presets = computed(() => model.value.flatMap((id) => CATEGORY_PRESETS[id] ?? []))
+function applyPreset(ids: CategoryId[]): void {
+  error.value = null
+  // Tapping the active sub-category goes back to the plain category.
+  model.value = sameCategories(model.value, ids) ? [ids[0]!] : [...ids]
+}
 </script>
 
 <template>
@@ -70,6 +79,21 @@ const comboReliability = computed(() => providers.reliabilityFor(model.value))
           ≈ <span class="fb-sr-only">{{ t('reliability.approximate') }}</span>
         </span>
         <AppIcon v-if="model.includes(c.id)" class="fb-cats__check" name="check" :size="16" />
+      </button>
+    </div>
+    <div v-if="presets.length" class="fb-cats__presets" role="group" :aria-label="t('categoryPresets.title')">
+      <span class="fb-cats__presets-title">{{ t('categoryPresets.title') }}</span>
+      <button
+        v-for="p in presets"
+        :key="p.key"
+        type="button"
+        class="fb-cats__preset"
+        :class="{ 'is-on': sameCategories(model, p.ids) }"
+        :aria-pressed="sameCategories(model, p.ids)"
+        :disabled="disabled"
+        @click="applyPreset(p.ids)"
+      >
+        {{ t(`categoryPresets.${p.key}`) }}
       </button>
     </div>
     <p v-if="error" class="fb-cats__error" role="alert">{{ error }}</p>
@@ -158,5 +182,34 @@ const comboReliability = computed(() => providers.reliabilityFor(model.value))
   margin-top: 10px;
   font-size: var(--fb-text-sm);
   color: var(--fb-text-muted);
+}
+
+.fb-cats__presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.fb-cats__presets-title {
+  width: 100%;
+  font-size: var(--fb-text-sm);
+  color: var(--fb-text-muted);
+}
+.fb-cats__preset {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: var(--fb-radius-pill);
+  border: 1px solid var(--fb-border);
+  background: var(--fb-surface-2);
+  color: var(--fb-text);
+  font: inherit;
+  font-size: var(--fb-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.fb-cats__preset.is-on {
+  border-color: var(--fb-cyan);
+  box-shadow: 0 0 0 1px var(--fb-cyan) inset;
 }
 </style>

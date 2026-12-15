@@ -90,7 +90,10 @@ export async function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps
       settings = merged
     }
     const { room, hostId } = registry.createRoom(body.profile, settings, clientKey(request.ip))
-    if (settings.playbackMode === 'spotify') await room.refreshProviderStatus()
+    if (settings.playbackMode === 'spotify') {
+      if (body.playlists?.length) room.setPlaylists(hostId, body.playlists)
+      await room.refreshProviderStatus()
+    }
     await room.persistNow()
     const { token } = await sessions.issue(room.roomId, hostId, 'player')
     const response: SessionResponse = { roomId: room.roomId, code: room.code, role: 'player', participantId: hostId, token }

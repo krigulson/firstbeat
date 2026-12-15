@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { MIN_PLAYERS_TO_START, type AvatarSpec, type PublicPlayer, type RoomSettings } from '@firstbeat/shared'
+import { MIN_PLAYERS_TO_START, type AvatarSpec, type PublicPlayer, type RoomPlaylist, type RoomSettings } from '@firstbeat/shared'
 import ProfileEditor from '@/components/ProfileEditor.vue'
 import SettingsForm from '@/components/SettingsForm.vue'
 import SettingsSummary from '@/components/SettingsSummary.vue'
@@ -19,7 +19,9 @@ import { useIdentityStore } from '@/stores/identity'
 import { useProvidersStore } from '@/stores/providers'
 import { useRoomStore } from '@/stores/room'
 import { useToastStore } from '@/stores/toasts'
+import { api } from '@/lib/api'
 import { useServerInfoStore } from '@/stores/server-info'
+import { useSessionsStore } from '@/stores/sessions'
 import { useSpotifyStore } from '@/stores/spotify'
 import AudioUnlockCard from './AudioUnlockCard.vue'
 import ControllerPickerSheet from './ControllerPickerSheet.vue'
@@ -52,8 +54,20 @@ const savingSettings = ref(false)
 
 void providers.load()
 
+/** The room's Spotify playlists (host only; never in the public state). */
+const draftPlaylists = ref<RoomPlaylist[]>([])
+const hostToken = () => (room.code ? (useSessionsStore().get(room.code, 'player')?.token ?? null) : null)
+
 watch(settingsOpen, (open) => {
-  if (open) draft.value = structuredClone(state.value.settings)
+  if (!open) return
+  draft.value = structuredClone(state.value.settings)
+  const token = hostToken()
+  if (room.isHost && spotifyEnabled.value && token) {
+    api
+      .roomPlaylists(token)
+      .then((res) => (draftPlaylists.value = res.playlists))
+      .catch(() => (draftPlaylists.value = []))
+  }
 })
 
 const host = computed(() => room.host)
@@ -105,6 +119,10 @@ async function saveSettings(): Promise<void> {
   if (!draft.value) return
   savingSettings.value = true
   try {
+    const token = hostToken()
+    if (spotifyEnabled.value && token && draft.value.playbackMode === 'spotify') {
+      await api.setRoomPlaylists(token, draft.value.songSource === 'playlists' ? draftPlaylists.value : [])
+    }
     const res = await room.actions.updateSettings(draft.value)
     if (res.ok) {
       toasts.success(t('settings.saved'))
@@ -262,7 +280,7 @@ async function saveProfile(name: string, avatar: AvatarSpec): Promise<void> {
 
     <BottomSheet v-model:open="settingsOpen" :title="t('settings.title')" size="tall">
       <template v-if="room.isHost && draft">
-        <SettingsForm v-model="draft" :spotify-connected="spotify.connected" />
+        <SettingsForm v-model="draft" v-model:playlists="draftPlaylists" :spotify-connected="spotify.connected" />
       </template>
       <template v-else>
         <p class="fb-lobby__readonly">{{ t('settings.readOnly') }}</p>

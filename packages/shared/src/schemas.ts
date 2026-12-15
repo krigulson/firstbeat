@@ -34,9 +34,19 @@ export const playerProfileSchema = z.object({
   avatar: avatarSchema,
 })
 
+/** A Spotify playlist id (base-62, 22 chars) with its display name. */
+export const roomPlaylistSchema = z.object({
+  id: z.string().regex(/^[0-9A-Za-z]{22}$/),
+  name: displayText(1, 100),
+})
+/** At most this many playlists per room. */
+export const MAX_ROOM_PLAYLISTS = 5
+export const roomPlaylistsSchema = z.array(roomPlaylistSchema).max(MAX_ROOM_PLAYLISTS)
+
 export const createRoomRequestSchema = z.object({
   profile: playerProfileSchema,
   settings: roomSettingsPatchSchema.optional(),
+  playlists: roomPlaylistsSchema.optional(),
 })
 
 export const joinRoomRequestSchema = z.object({

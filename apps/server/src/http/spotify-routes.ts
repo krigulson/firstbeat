@@ -2,7 +2,14 @@ import { createHash, randomInt, timingSafeEqual } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { ROOM_CODE_ALPHABET } from '@firstbeat/shared'
-import type { SpotifyDevicesResponse, SpotifyLinkResponse, SpotifyStatusResponse } from '@firstbeat/shared'
+import { roomPlaylistsSchema } from '@firstbeat/shared'
+import type {
+  RoomPlaylist,
+  SpotifyDevicesResponse,
+  SpotifyLinkResponse,
+  SpotifyPlaylistsResponse,
+  SpotifyStatusResponse,
+} from '@firstbeat/shared'
 import { AppError } from '../errors'
 import type { ProviderRegistry } from '../providers/provider-registry'
 import type { RoomRegistry } from '../rooms/room-registry'
@@ -251,6 +258,7 @@ export async function registerSpotifyRoutes(app: FastifyInstance, deps: SpotifyR
       connected,
       device: showDevice ? await spotify.playbackDevice(room?.roomId ?? null) : null,
       sameDevice,
+      canReadPlaylists: connected && (await spotify.canReadPlaylists()),
     }
   })
 
@@ -265,6 +273,34 @@ export async function registerSpotifyRoutes(app: FastifyInstance, deps: SpotifyR
     const room = requireHost(requireBearerSession(request, sessions))
     const { deviceId } = parseOrThrow(deviceSchema, request.body)
     spotify.selectDevice(room.roomId, deviceId)
+    return { ok: true as const }
+  })
+
+  /**
+   * The account's own playlists (song source picker): for a room's host, or on the server computer
+   * itself (create screen). Playlist names are personal, so other devices do not get them.
+   */
+  app.get('/api/spotify/playlists', async (request): Promise<SpotifyPlaylistsResponse> => {
+    requireEnabled()
+    const session = optionalSession(request)
+    if (session) requireHost(session)
+    else if (!isServerMachine(request.ip)) throw new AppError('NOT_HOST')
+    return spotify.listPlaylists()
+  })
+
+  /** The room's chosen playlists: host only (they reveal the song pool, so never public). */
+  app.get('/api/spotify/room-playlists', async (request): Promise<{ playlists: RoomPlaylist[] }> => {
+    requireEnabled()
+    const room = requireHost(requireBearerSession(request, sessions))
+    return { playlists: room.getPlaylists() }
+  })
+
+  app.post('/api/spotify/room-playlists', async (request) => {
+    requireEnabled()
+    const session = requireBearerSession(request, sessions)
+    const room = requireHost(session)
+    const { playlists } = parseOrThrow(z.object({ playlists: roomPlaylistsSchema }).strict(), request.body)
+    room.setPlaylists(session.participantId, playlists)
     return { ok: true as const }
   })
 

@@ -225,6 +225,11 @@ export function categoryQueries(categoryIds: readonly CategoryId[], rng: Rng): A
   const region = categoryIds.filter((id) => getCategory(id).kind === 'region')
   const others = categoryIds.filter((id) => getCategory(id).kind === 'genre' || getCategory(id).kind === 'theme')
   const tagged = [...region, ...others]
+  // Estonian Christmas songs / Eurovision entries: Estonian words find them better than genre tags.
+  if (region.includes('estonian')) {
+    if (others.includes('christmas')) return ['jõulud', 'jõululaul', 'jõuluöö'].map((w) => ({ q: `${w}${year}`, maxOffset: 20 }))
+    if (others.includes('eurovision')) return ['eesti laul', 'genre:eurovision estonia'].map((w) => ({ q: `${w}${year}`, maxOffset: 20 }))
+  }
   const text = tagged.map((id) => CATEGORY_TEXT[id]).find((t) => t != null)
   if (text) return [{ q: `${text}${year}`, maxOffset: 40 }]
   const genres = tagged.flatMap((id) => shuffled(SPOTIFY_CATEGORY_GENRES[id] ?? [], rng)).slice(0, MAX_QUERY_VARIANTS)

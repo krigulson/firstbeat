@@ -23,6 +23,14 @@ export type DjRotationRule = (typeof DJ_ROTATION_RULES)[number]
 export const DJ_MODES = ['players', 'auto'] as const
 export type DjMode = (typeof DJ_MODES)[number]
 
+/**
+ * categories – songs are found by the room's categories (Spotify search / curated catalog).
+ * playlists  – songs come from the host's own Spotify playlists (Spotify playback only). Which
+ *              playlists is kept on the server, not in the public settings (D-023).
+ */
+export const SONG_SOURCES = ['categories', 'playlists'] as const
+export type SongSource = (typeof SONG_SOURCES)[number]
+
 export const VALIDATION_MODES = ['automatic', 'dj_review'] as const
 export type ValidationMode = (typeof VALIDATION_MODES)[number]
 
@@ -61,6 +69,7 @@ export const roomSettingsSchema = z
     }),
     djRotation: z.enum(DJ_ROTATION_RULES),
     djMode: z.enum(DJ_MODES),
+    songSource: z.enum(SONG_SOURCES),
     validationMode: z.enum(VALIDATION_MODES),
     /** ±years accepted for the release year criterion. */
     yearTolerance: z.number().int().min(0).max(5),
@@ -90,6 +99,9 @@ export const roomSettingsSchema = z
     if (!s.criteria.title.enabled && !s.criteria.artist.enabled && !s.criteria.year.enabled) {
       ctx.addIssue({ code: 'custom', path: ['criteria'], message: 'NO_CRITERIA_ENABLED' })
     }
+    if (s.songSource === 'playlists' && s.playbackMode !== 'spotify') {
+      ctx.addIssue({ code: 'custom', path: ['songSource'], message: 'PLAYLISTS_NEED_SPOTIFY' })
+    }
     if (s.djMode === 'auto' && s.playbackMode === 'manual') {
       ctx.addIssue({ code: 'custom', path: ['djMode'], message: 'AUTO_DJ_NEEDS_AUTOMATIC_PLAYBACK' })
     }
@@ -111,6 +123,7 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   },
   djRotation: 'winner_takes_dj',
   djMode: 'players',
+  songSource: 'categories',
   validationMode: 'dj_review',
   yearTolerance: 0,
   stealingEnabled: true,
@@ -140,6 +153,7 @@ export const roomSettingsPatchSchema = z
       .partial(),
     djRotation: z.enum(DJ_ROTATION_RULES),
     djMode: z.enum(DJ_MODES),
+    songSource: z.enum(SONG_SOURCES),
     validationMode: z.enum(VALIDATION_MODES),
     yearTolerance: z.number().int().min(0).max(5),
     stealingEnabled: z.boolean(),

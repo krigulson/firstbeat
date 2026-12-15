@@ -10,6 +10,7 @@ export {
   SPOTIFY_ACCOUNTS_BASE_URL,
   SPOTIFY_API_BASE_URL,
   SPOTIFY_CONNECT_SCOPES,
+  SPOTIFY_PLAYLIST_SCOPES,
   SPOTIFY_POLICY_NOTE,
   SPOTIFY_WEB_PLAYBACK_SDK_SCOPE,
   assertSpotifyEnabled,
@@ -64,6 +65,8 @@ export type {
   SpotifyPlaybackErrorCode,
 } from './playback'
 export { SPOTIFY_TRACK_ID_PATTERN, parseSpotifyTrack } from './mapping'
+export { MAX_PLAYLIST_TRACKS, createSpotifyPlaylists, isSpotifyPlaylistId } from './playlists'
+export type { SpotifyPlaylist } from './playlists'
 export {
   CLIP_END_MARGIN_MS,
   createSpotifyPlayabilityCheck,

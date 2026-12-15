@@ -68,7 +68,30 @@ export interface PlayerProfileInput {
 export interface CreateRoomRequest {
   profile: PlayerProfileInput
   settings?: RoomSettingsPatch
+  /** The host's own Spotify playlists to take songs from (songSource 'playlists'). Server-side only. */
+  playlists?: RoomPlaylist[]
 }
+
+/** A Spotify playlist chosen as a room's song source (kept on the server, shown only to the host). */
+export interface RoomPlaylist {
+  id: string
+  name: string
+}
+
+/** One of the account's Spotify playlists (host only). */
+export interface SpotifyPlaylistEntry {
+  id: string
+  name: string
+  trackCount: number | null
+  /** Spotify gives its songs only for the account's own (or collaborative) playlists. */
+  readable: boolean
+  imageUrl: string | null
+}
+
+/** GET /api/spotify/playlists */
+export type SpotifyPlaylistsResponse =
+  | { status: 'ok'; playlists: SpotifyPlaylistEntry[] }
+  | { status: 'needs_reconnect' | 'not_authorized' | 'error' }
 
 export interface JoinRoomRequest {
   profile: PlayerProfileInput
@@ -174,6 +197,8 @@ export interface SpotifyStatusResponse {
    * (in a popup) instead of showing a link to open there.
    */
   sameDevice: boolean
+  /** The connection includes permission to read the account's playlists (older ones must reconnect). */
+  canReadPlaylists: boolean
 }
 
 /**

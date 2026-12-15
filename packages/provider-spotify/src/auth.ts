@@ -36,6 +36,8 @@ export interface SpotifyAccessTokenSource {
 }
 
 export interface SpotifyAuthProvider extends AuthProvider {
+  /** The scopes the user actually granted (an older connection may lack newer ones). */
+  grantedScopes(sessionKey: string): Promise<string[]>
   getAccessToken(sessionKey: string): Promise<string | null>
   invalidateAccessToken(sessionKey: string): Promise<void>
   tokenSource(sessionKey: string): SpotifyAccessTokenSource
@@ -273,6 +275,11 @@ export function createSpotifyAuthProvider(
 
     getAccessToken,
     invalidateAccessToken,
+
+    async grantedScopes(sessionKey: string): Promise<string[]> {
+      const tokens = await store.get(sessionKey)
+      return tokens ? tokens.scope.split(/\s+/).filter(Boolean) : []
+    },
 
     tokenSource(sessionKey: string): SpotifyAccessTokenSource {
       return {

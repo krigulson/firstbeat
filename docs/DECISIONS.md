@@ -196,3 +196,18 @@ was illogical, and categories/Auto DJ leaned on the curated catalog.
 - **Clip start.** Some Connect devices ignore `position_ms`; if the confirmed position is more than 3 s
   off the clip, FIRSTBEAT seeks there (`PUT /me/player/seek`) and confirms again.
 
+## D-023 Own Spotify playlists as song source; quick sub-categories (owner request, 2026-12-15)
+- **Playlists.** Setting `songSource: 'categories' | 'playlists'` (playlists need Spotify playback).
+  The host picks up to 5 of the account's OWN playlists (new scopes `playlist-read-private`,
+  `playlist-read-collaborative`; an older connection is asked to reconnect once). Spotify's Personal
+  tier returns the songs only of playlists the user owns or collaborates on, metadata only for others
+  (incl. Spotify's editorial ones) — those are listed with "copy the songs into your own playlist".
+  We deliberately do NOT discover other playlists' songs by playing them and reading the player state:
+  that would bypass Spotify's restriction. The chosen playlist ids stay on the server (RoomRuntime,
+  host-only `GET/POST /api/spotify/room-playlists`), never in the public state, because they reveal the
+  song pool. Suggestions and Auto DJ draw from the playlists (songs cached 5 min, max 500 per playlist;
+  Auto DJ still checks the original year in MusicBrainz); categories are not applied then.
+- **Quick sub-categories.** Under "Eesti muusika": Eesti 80ndad/90ndad/2000ndad/pop/rokk/hiphop/
+  jõululood/Eurovisioon — combinations of existing categories. Estonian Christmas and Eurovision are
+  searched with Estonian words ("jõulud", "eesti laul") rather than genre tags.
+

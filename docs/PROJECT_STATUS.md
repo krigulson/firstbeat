@@ -36,6 +36,8 @@ _Last updated: 2026-12-14 (Phase 5 complete — initial release candidate)_
 | Spotify account per server, setup before the room | 🧪 (D-022) | Tests with fakes + browser check of the create screen; not yet with the real account |
 | Spotify categories (genre tags) | 🧪 (D-022) | Unit tests with a fake Spotify; whether Spotify's `genre:` filter still answers for e.g. estonian-pop is unverified — the server log shows each query's hit count, curated fallback otherwise |
 | Seek when a device ignores the start position | 🧪 (D-022) | Unit tests |
+| Own Spotify playlists as song source | 🧪 (D-023) | Unit/server tests with fakes, browser check of the picker; needs one Spotify reconnect for the new permission; not yet with the real account |
+| Estonian quick sub-categories | ✅ (D-023) | Browser-checked |
 | Server | ✅ | Fastify REST + Socket.IO, sessions (hashed tokens), runtimes, playback routing, per-IP caps, lookup throttle, trusted-proxy rules, CSP, in-memory + Postgres — 103 tests |
 | Web app | ✅ | Vue 3 PWA, ~30 design-system components, all screens per phase × role, TV mode, demo synth, manual DJ prompts, et/en — 61 tests |
 | E2E | ✅ | 28 Playwright specs incl. simultaneous buzz, steal, winner-takes-DJ, reconnect, play again, TV privacy, small phones, i18n |

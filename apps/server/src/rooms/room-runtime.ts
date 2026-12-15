@@ -3,6 +3,7 @@ import type { Logger } from 'pino'
 import type { EngineCommand, EngineEffect, EngineResult, RoomEngine } from '@firstbeat/game-engine'
 import type { PlaybackObservation } from '@firstbeat/music-provider'
 import type {
+  RoomPlaylist,
   CatalogSource,
   CategoryId,
   CustomTrackInput,
@@ -108,6 +109,8 @@ export class RoomRuntime {
    */
   private readonly bannedTokenHashes = new Set<string>()
   private closed = false
+  /** The host's Spotify playlists (songSource 'playlists'); server-side only — they reveal the pool. */
+  private playlists: RoomPlaylist[] = []
   /** Server time when the last connection left (null while someone is connected). */
   private emptySinceAt: number | null
   /** Server time the runtime was created (room creation or restore). */
@@ -267,6 +270,27 @@ export class RoomRuntime {
       state.players.filter((p) => p.id !== playerId).map((p) => p.name),
     )
     this.dispatchOrThrow({ type: 'PLAYER_UPDATE_PROFILE', playerId, name, avatar: profile.avatar })
+  }
+
+  getPlaylists(): RoomPlaylist[] {
+    return this.playlists.map((p) => ({ ...p }))
+  }
+
+  setPlaylists(by: string, playlists: RoomPlaylist[]): void {
+    if (!this.engine.isHost(by)) throw new AppError('NOT_HOST')
+    this.playlists = playlists.map((p) => ({ ...p }))
+  }
+
+  /** Songs of the room's playlists (songSource 'playlists'), or null when categories apply. */
+  private async playlistSongs(excludeTrackIds: string[]): Promise<Track[] | null> {
+    const settings = this.engine.getPublicState(this.now()).settings
+    if (settings.songSource !== 'playlists' || settings.playbackMode !== 'spotify' || this.playlists.length === 0) return null
+    const exclude = new Set(excludeTrackIds)
+    const seen = new Set<string>()
+    const songs = (await this.deps.providers.spotify.playlistTracks(this.playlists.map((p) => p.id))).filter(
+      (t) => !exclude.has(t.id) && !seen.has(t.id) && seen.add(t.id),
+    )
+    return songs.length > 0 ? shuffleTracks(songs) : null
   }
 
   async updateSettings(by: string, patch: RoomSettingsPatch): Promise<void> {
@@ -647,6 +671,8 @@ export class RoomRuntime {
    * if Spotify finds nothing for them, curated catalog songs that Spotify can play are offered.
    */
   private async suggestWithFallback(source: CatalogSource, categoryIds: CategoryId[], excludeTrackIds: string[]): Promise<Track[]> {
+    const fromPlaylists = await this.playlistSongs(excludeTrackIds).catch(() => null)
+    if (fromPlaylists) return fromPlaylists.slice(0, SUGGESTIONS_FROM_FALLBACK)
     const tracks = await this.deps.catalog.suggest({ roomId: this.roomId, source, categoryIds, excludeTrackIds })
     if (tracks.length > 0 || source !== 'spotify') return tracks
     const curated = await this.deps.catalog.suggest({ roomId: this.roomId, source: 'builtin', categoryIds, excludeTrackIds, limit: 10 })
@@ -704,13 +730,16 @@ export class RoomRuntime {
 
   /** A Spotify song for Auto DJ that fits the room's categories, or null (→ curated fallback). */
   private async autoDjFromSpotify(categoryIds: CategoryId[], excludeTrackIds: string[]): Promise<Track | null> {
+    // The host's playlists define the songs (no category filter); otherwise search by categories.
+    const fromPlaylists = await this.playlistSongs(excludeTrackIds).catch(() => null)
     const candidates = (
-      await this.deps.catalog
+      fromPlaylists ??
+      (await this.deps.catalog
         .suggest({ roomId: this.roomId, source: 'spotify', categoryIds, excludeTrackIds, limit: 10 })
-        .catch(() => [] as Track[])
+        .catch(() => [] as Track[]))
     ).filter((t) => t.provider === 'spotify')
     if (candidates.length === 0) return null
-    const decades = categoryIds.flatMap((id) => {
+    const decades = fromPlaylists ? [] : categoryIds.flatMap((id) => {
       const c = getCategory(id)
       return c.kind === 'decade' && c.decade != null ? [c.decade] : []
     })

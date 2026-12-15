@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { SpotifyDevicesResponse, SpotifyLinkResponse, SpotifyStatusResponse } from '@firstbeat/shared'
+import type { SpotifyDevicesResponse, SpotifyLinkResponse, SpotifyPlaylistsResponse, SpotifyStatusResponse } from '@firstbeat/shared'
 import { api } from '@/lib/api'
 import { useRoomStore } from './room'
 import { useSessionsStore } from './sessions'
@@ -24,6 +24,9 @@ export const useSpotifyStore = defineStore('spotify', () => {
   /** The account's Spotify Connect devices (host's device picker). */
   const devices = ref<SpotifyDevicesResponse | null>(null)
   const devicesLoading = ref(false)
+  /** The account's own playlists (song source picker). */
+  const playlists = ref<SpotifyPlaylistsResponse | null>(null)
+  const playlistsLoading = ref(false)
   const error = ref<string | null>(null)
   let timer: ReturnType<typeof setInterval> | null = null
   /** Called once when a pending link turns into a connection. */
@@ -141,6 +144,17 @@ export const useSpotifyStore = defineStore('spotify', () => {
     }
   }
 
+  async function loadPlaylists(): Promise<void> {
+    playlistsLoading.value = true
+    try {
+      playlists.value = await api.spotifyPlaylists(token() ?? undefined)
+    } catch {
+      playlists.value = { status: 'error' }
+    } finally {
+      playlistsLoading.value = false
+    }
+  }
+
   /** Where the room's music plays (null = automatic: the account's active device). */
   async function selectDevice(deviceId: string | null): Promise<void> {
     const t = token()
@@ -165,6 +179,9 @@ export const useSpotifyStore = defineStore('spotify', () => {
     connected,
     devices,
     devicesLoading,
+    playlists,
+    playlistsLoading,
+    loadPlaylists,
     refresh,
     beginConnect,
     cancelLink,

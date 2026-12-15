@@ -15,13 +15,15 @@ import {
   createSpotifyAuthProvider,
   createSpotifyCatalog,
   createSpotifyDevices,
+  createSpotifyPlaylists,
+  SPOTIFY_PLAYLIST_SCOPES,
   createSpotifyPlayabilityCheck,
   createSpotifyPlaybackProvider,
   loadSpotifyConfig,
   spotifyAvailability,
 } from '@firstbeat/provider-spotify'
 import type { SpotifyCallFailure, SpotifyResolveCache } from '@firstbeat/provider-spotify'
-import type { CatalogSource } from '@firstbeat/shared'
+import type { CatalogSource, Track } from '@firstbeat/shared'
 import type { ServerConfig } from '../config'
 import { createMusicBrainzYearLookup } from '@firstbeat/provider-musicbrainz'
 import { buildProviderInfo } from './provider-info'
@@ -32,6 +34,7 @@ import { disabledSpotifyGate, type ProviderRegistry, type SpotifyGate } from './
  * leaving a room or restarting the server keeps the connection (D-022).
  */
 const ACCOUNT_KEY = 'account'
+const PLAYLIST_CACHE_MS = 5 * 60_000
 const sessionKeyForRoom = (_roomId: string): string => ACCOUNT_KEY
 
 /**
@@ -64,6 +67,13 @@ function createSpotifyGate(config: ServerConfig, logger: Logger): SpotifyGate {
   const playback = createSpotifyPlaybackProvider({ config: spotifyConfig, tokensForRoom, onError, preferredDeviceIdForRoom, resolveCache })
   const isPlayable = createSpotifyPlayabilityCheck({ config: spotifyConfig, tokensForRoom, cache: resolveCache })
   const devices = createSpotifyDevices({ config: spotifyConfig, tokensForRoom, onError, preferredDeviceIdForRoom })
+  const playlists = createSpotifyPlaylists({ config: spotifyConfig, tokens: auth.tokenSource(ACCOUNT_KEY) })
+  /** Playlist id → songs, for a few minutes (a game reads the same playlists every round). */
+  const playlistCache = new Map<string, { at: number; tracks: Track[] }>()
+  const canReadPlaylists = async () => {
+    const granted = await auth.grantedScopes(ACCOUNT_KEY)
+    return SPOTIFY_PLAYLIST_SCOPES.every((s) => granted.includes(s))
+  }
   return {
     gameplayEnabled: true,
     configured: true,
@@ -93,6 +103,36 @@ function createSpotifyGate(config: ServerConfig, logger: Logger): SpotifyGate {
         picked: pickedDevice !== null,
         devices: res.devices.map((d) => ({ ...d, chosen: d.id === res.chosenId })),
       }
+    },
+    canReadPlaylists,
+    async listPlaylists() {
+      if (!(await auth.isConnected(ACCOUNT_KEY))) return { status: 'not_authorized' }
+      if (!(await canReadPlaylists())) return { status: 'needs_reconnect' }
+      try {
+        return { status: 'ok', playlists: await playlists.list() }
+      } catch (err) {
+        logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'Spotify playlists failed')
+        return { status: 'error' }
+      }
+    },
+    async playlistTracks(ids) {
+      const out: Track[] = []
+      for (const id of ids) {
+        const cached = playlistCache.get(id)
+        if (cached && Date.now() - cached.at < PLAYLIST_CACHE_MS) {
+          out.push(...cached.tracks)
+          continue
+        }
+        try {
+          const tracks = await playlists.tracks(id)
+          playlistCache.set(id, { at: Date.now(), tracks })
+          logger.info({ playlistTracks: tracks.length }, 'Spotify playlist read')
+          out.push(...tracks)
+        } catch (err) {
+          logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'Spotify playlist songs failed')
+        }
+      }
+      return out
     },
     isPlayable: (roomId, track) =>
       isPlayable(roomId, track).catch((err: unknown) => {

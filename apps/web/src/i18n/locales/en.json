@@ -148,7 +148,8 @@
     "noCriteria": "Enable at least one thing to guess.",
     "autoDj": "Auto DJ",
     "autoDjHint": "The game picks the songs and every player guesses. Categories apply.",
-    "autoDjNeedsPlayback": "Auto DJ needs Spotify or demo audio: in manual mode someone has to play the song."
+    "autoDjNeedsPlayback": "Auto DJ needs Spotify or demo audio: in manual mode someone has to play the song.",
+    "autoDjHintPlaylists": "The game picks the songs from your playlists and every player guesses."
   },
   "categories": {
     "free": "Free choice",
@@ -693,5 +694,36 @@
     "picking": "Auto DJ is picking a song…",
     "hint": "Everyone guesses this time — get ready!",
     "summary": "the game picks, everyone guesses"
+  },
+  "categoryPresets": {
+    "title": "Quick pick",
+    "estonian80s": "Estonian 80s",
+    "estonian90s": "Estonian 90s",
+    "estonian2000s": "Estonian 2000s",
+    "estonianPop": "Estonian pop",
+    "estonianRock": "Estonian rock",
+    "estonianHiphop": "Estonian hip hop",
+    "estonianChristmas": "Estonian Christmas",
+    "estonianEurovision": "Estonian Eurovision"
+  },
+  "songSource": {
+    "title": "Song source",
+    "categories": "Categories",
+    "playlists": "My playlists"
+  },
+  "playlists": {
+    "title": "My Spotify playlists",
+    "intro": "Pick up to {n} of your playlists — songs come only from them.",
+    "songs": "{n} song | {n} songs",
+    "noneOwn": "You have no playlists of your own yet. Make one in Spotify (or copy a public playlist's songs into your own) and refresh.",
+    "othersTitle": "Other people's playlists ({n})",
+    "othersHint": "Spotify gives the song list only for your own playlists. To use a public playlist, open it in Spotify, select all songs and add them to a new playlist of your own.",
+    "refresh": "Refresh playlists",
+    "needsReconnect": "To see your playlists FIRSTBEAT needs a new permission from Spotify. Connect Spotify again (once).",
+    "reconnect": "Connect Spotify again",
+    "problems": {
+      "not_authorized": "Spotify isn't connected.",
+      "error": "Couldn't load the playlists."
+    }
   }
 }

@@ -602,6 +602,53 @@ describe.skipIf(!ENGINE_READY)('Auto DJ with the real engine', () => {
     expect(prepared).toEqual([{ title: 'Real 80s song', year: 1983 }])
   })
 
+  it('takes songs only from the host’s own playlists when the room uses playlists (D-023)', async () => {
+    const playlistSongs = [
+      makeTrack(1, { id: 'spotify:PPPPPPPPPPPPPPPPPPPPP1', provider: 'spotify', title: 'From my playlist', tags: { genres: [], regions: [], themes: [] } }),
+    ]
+    const prepared: string[] = []
+    const capabilities = {
+      mode: 'spotify', execution: 'server_api', isRealAudio: true, startAtPosition: true,
+      pauseResume: true, seek: true, requiresUserAuth: true, requiresPremium: true,
+    } as const
+    const playback: ServerPlaybackProvider = {
+      mode: 'spotify',
+      capabilities,
+      availability: async () => ({ available: true }),
+      createSession: ({ report }) => ({
+        capabilities,
+        availability: async () => ({ available: true }),
+        prepare: async (commandId, roundNumber, track) => {
+          prepared.push(track.title)
+          report({ commandId, roundNumber, status: 'ready' })
+        },
+        play: async (commandId, roundNumber) => report({ commandId, roundNumber, status: 'playing', positionMs: 0 }),
+        pause: async (commandId, roundNumber) => report({ commandId, roundNumber, status: 'paused' }),
+        stop: async (commandId, roundNumber) => report({ commandId, roundNumber, status: 'stopped' }),
+        dispose: async () => {},
+      }),
+    }
+    const spotify = createFakeEnabledSpotifyGate({ playback, playlistTracks: { ['A'.repeat(22)]: playlistSongs } })
+    spotify.connected.add('account')
+    const h = await game({ playerCount: 2, deps: { providers: createFakeProviders({ spotify }) }, hostAutoPlayback: false })
+    const res = await fetch(`${h.ts.url}/api/spotify/room-playlists`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${h.sessions[0]!.token}` },
+      body: JSON.stringify({ playlists: [{ id: 'A'.repeat(22), name: 'Minu eesti 90ndad' }] }),
+    })
+    expect(res.status).toBe(200)
+    expect(await h.host.request('room:updateSettings', { playbackMode: 'spotify', djMode: 'auto', songSource: 'playlists' })).toEqual({ ok: true })
+    // The playlist is never part of the public room state.
+    const pub = await h.players[0]!.waitForState((st) => st.settings.songSource === 'playlists', 'playlists source')
+    expect(JSON.stringify(pub)).not.toContain('A'.repeat(22))
+    await startGameAuto(h)
+    await toListening(h)
+    expect(prepared).toEqual(['From my playlist'])
+    // Guests cannot read or change the room's playlists.
+    const guest = await fetch(`${h.ts.url}/api/spotify/room-playlists`, { headers: { authorization: `Bearer ${h.sessions[1]!.token}` } })
+    expect(guest.status).toBe(403)
+  })
+
   it('in Spotify mode skips songs Spotify does not have instead of stalling the round', async () => {
     const tracks = [makeTrack(1, { title: 'Zyx NOT-ON-SPOTIFY one' }), makeTrack(2), makeTrack(3)]
     const prepared: string[] = []

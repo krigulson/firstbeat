@@ -148,7 +148,8 @@
     "noCriteria": "Lülita sisse vähemalt üks arvatav asi.",
     "autoDj": "Auto DJ",
     "autoDjHint": "Mäng valib lood ise ja kõik mängijad saavad arvata. Kategooriad kehtivad.",
-    "autoDjNeedsPlayback": "Auto DJ vajab Spotify või demoheli: käsitsi režiimis peab keegi loo ise mängima panema."
+    "autoDjNeedsPlayback": "Auto DJ vajab Spotify või demoheli: käsitsi režiimis peab keegi loo ise mängima panema.",
+    "autoDjHintPlaylists": "Mäng valib lood sinu playlistidest ja kõik mängijad saavad arvata."
   },
   "categories": {
     "free": "Vaba valik",
@@ -693,5 +694,36 @@
     "picking": "Auto DJ valib loo…",
     "hint": "Seekord arvavad kõik — ole valmis!",
     "summary": "mäng valib lood, kõik arvavad"
+  },
+  "categoryPresets": {
+    "title": "Kiirvalik",
+    "estonian80s": "Eesti 80ndad",
+    "estonian90s": "Eesti 90ndad",
+    "estonian2000s": "Eesti 2000ndad",
+    "estonianPop": "Eesti pop",
+    "estonianRock": "Eesti rokk",
+    "estonianHiphop": "Eesti hiphop",
+    "estonianChristmas": "Eesti jõululood",
+    "estonianEurovision": "Eesti Eurovisioon"
+  },
+  "songSource": {
+    "title": "Lugude allikas",
+    "categories": "Kategooriad",
+    "playlists": "Minu playlistid"
+  },
+  "playlists": {
+    "title": "Minu Spotify playlistid",
+    "intro": "Vali kuni {n} oma playlisti — lood tulevad ainult sealt.",
+    "songs": "{n} lugu | {n} lugu",
+    "noneOwn": "Sul pole veel oma playliste. Tee Spotifys playlist (või kopeeri avaliku playlisti lood enda omasse) ja värskenda.",
+    "othersTitle": "Teiste playlistid ({n})",
+    "othersHint": "Spotify annab lugude nimekirja ainult sinu enda playlistidest. Avalikku playlisti saad kasutada nii: ava see Spotifys, vali kõik lood ja lisa need oma uude playlisti.",
+    "refresh": "Värskenda playliste",
+    "needsReconnect": "Playlistide nägemiseks vajab FIRSTBEAT Spotifylt uut luba. Ühenda Spotify uuesti (üks kord).",
+    "reconnect": "Ühenda Spotify uuesti",
+    "problems": {
+      "not_authorized": "Spotify pole ühendatud.",
+      "error": "Playliste ei õnnestunud laadida."
+    }
   }
 }

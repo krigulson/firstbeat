@@ -8,8 +8,10 @@ import {
   ROOM_NAME_MAX_LENGTH,
   type CriterionId,
   type PlaybackMode,
+  type RoomPlaylist,
   type RoomSettings,
 } from '@firstbeat/shared'
+import PlaylistPicker from './PlaylistPicker.vue'
 import AppIcon from '@/design-system/components/AppIcon.vue'
 import AppPill from '@/design-system/components/AppPill.vue'
 import AppSegmented from '@/design-system/components/AppSegmented.vue'
@@ -24,6 +26,8 @@ import { useProvidersStore } from '@/stores/providers'
 import CategoryPicker from './CategoryPicker.vue'
 
 const model = defineModel<RoomSettings>({ required: true })
+/** The host's own Spotify playlists when the song source is "playlists" (kept off the public state). */
+const playlists = defineModel<RoomPlaylist[]>('playlists', { default: () => [] })
 
 const props = withDefaults(
   defineProps<{ showRoomName?: boolean; disabled?: boolean; /** The room has a connected Spotify account. */ spotifyConnected?: boolean }>(),
@@ -58,7 +62,17 @@ const autoDj = computed<boolean>({
     model.value = { ...model.value, djMode: on && autoDjAllowed.value ? 'auto' : 'players' }
   },
 })
-const autoDjHint = computed(() => (autoDjAllowed.value ? t('settings.autoDjHint') : t('settings.autoDjNeedsPlayback')))
+/** Songs from the room's categories or from the host's own Spotify playlists (Spotify only). */
+const playlistsAvailable = computed(() => model.value.playbackMode === 'spotify' && props.spotifyConnected)
+const songSource = field('songSource')
+const songSourceOptions = computed(() => [
+  { value: 'categories' as const, label: t('songSource.categories') },
+  { value: 'playlists' as const, label: t('songSource.playlists') },
+])
+const usePlaylists = computed(() => playlistsAvailable.value && model.value.songSource === 'playlists')
+const autoDjHint = computed(() =>
+  !autoDjAllowed.value ? t('settings.autoDjNeedsPlayback') : usePlaylists.value ? t('settings.autoDjHintPlaylists') : t('settings.autoDjHint'),
+)
 const validationMode = field('validationMode')
 const yearTolerance = field('yearTolerance')
 const stealingEnabled = field('stealingEnabled')
@@ -149,6 +163,7 @@ function pickMode(mode: PlaybackMode, available: boolean): void {
     playbackMode: mode,
     catalogSource: mode === 'spotify' ? 'spotify' : 'builtin',
     djMode: mode === 'manual' ? 'players' : model.value.djMode,
+    songSource: mode === 'spotify' ? model.value.songSource : 'categories',
   }
 }
 
@@ -203,13 +218,19 @@ const pts = (n: number) => t('common.pointsShort', { n })
       <slot name="music" />
     </section>
 
+    <section v-if="playlistsAvailable" class="fb-settings__block" data-testid="song-source">
+      <h3 class="fb-settings__h">{{ t('songSource.title') }}</h3>
+      <AppSegmented v-model="songSource" :label="t('songSource.title')" :options="songSourceOptions" />
+      <PlaylistPicker v-if="usePlaylists" v-model="playlists" :disabled="disabled" />
+    </section>
+
     <section class="fb-settings__block">
       <SettingsRow icon="sparkles" :label="t('settings.autoDj')" :hint="autoDjHint" data-testid="auto-dj-row">
         <AppToggle v-model="autoDj" :label="t('settings.autoDj')" hide-label :disabled="disabled || !autoDjAllowed" />
       </SettingsRow>
     </section>
 
-    <section class="fb-settings__block">
+    <section v-if="!usePlaylists" class="fb-settings__block">
       <h3 class="fb-settings__h">{{ t('create.categories') }}</h3>
       <p class="fb-settings__hint">{{ t('create.categoriesHint', { n: 4 }) }}</p>
       <CategoryPicker v-model="categoryIds" :disabled="disabled" />

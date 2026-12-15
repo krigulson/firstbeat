@@ -19,6 +19,9 @@ const rows = computed<Array<{ icon: IconName; label: string; value: string }>>((
     { icon: 'equalizer', label: t('settings.clipLength'), value: t('common.seconds', { n: s.clipDurationSec }) },
     { icon: 'bars', label: t('settings.rounds'), value: String(s.rounds) },
     { icon: 'timer', label: t('settings.answerTime'), value: t('common.seconds', { n: s.answerTimeSec }) },
+    ...(s.songSource === 'playlists' && s.playbackMode === 'spotify'
+      ? [{ icon: 'list' as const, label: t('songSource.title'), value: t('songSource.playlists') }]
+      : []),
     s.djMode === 'auto'
       ? { icon: 'sparkles', label: t('settings.autoDj'), value: t('autoDj.summary') }
       : { icon: 'swap', label: t('settings.djRotation'), value: t(`djRotation.${s.djRotation}`) },

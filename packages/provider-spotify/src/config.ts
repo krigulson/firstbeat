@@ -12,12 +12,18 @@ export const SPOTIFY_ACCOUNTS_BASE_URL = 'https://accounts.spotify.com'
 export const SPOTIFY_API_BASE_URL = 'https://api.spotify.com/v1'
 
 /**
- * Minimal scopes for Spotify Connect remote control: list devices / read player state, and
- * start / pause playback. No library, profile or playlist access is requested.
+ * Scopes: Spotify Connect remote control (list devices / read player state, start / pause playback)
+ * and reading the account's OWN playlists, which the host can pick as the game's song source (D-023).
+ * No profile, library or write access is requested.
  */
+export const SPOTIFY_PLAYLIST_SCOPES: readonly string[] = Object.freeze([
+  'playlist-read-private',
+  'playlist-read-collaborative',
+])
 export const SPOTIFY_CONNECT_SCOPES: readonly string[] = Object.freeze([
   'user-read-playback-state',
   'user-modify-playback-state',
+  ...SPOTIFY_PLAYLIST_SCOPES,
 ])
 
 /** Additional scope required ONLY if the Web Playback SDK were used (not implemented). */

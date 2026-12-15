@@ -79,7 +79,7 @@ describe('createSpotifyAuthProvider — authorization', () => {
       response_type: 'code',
       redirect_uri: REDIRECT_URI,
       state,
-      scope: 'user-read-playback-state user-modify-playback-state',
+      scope: 'user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative',
       code_challenge_method: 'S256',
       code_challenge: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
     })

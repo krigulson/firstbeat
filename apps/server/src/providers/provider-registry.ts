@@ -7,7 +7,14 @@ import type {
   ProviderAvailability,
   ServerPlaybackProvider,
 } from '@firstbeat/music-provider'
-import type { CatalogSource, ProviderInfo, SpotifyDeviceInfo, SpotifyDevicesResponse, Track } from '@firstbeat/shared'
+import type {
+  CatalogSource,
+  ProviderInfo,
+  SpotifyDeviceInfo,
+  SpotifyDevicesResponse,
+  SpotifyPlaylistsResponse,
+  Track,
+} from '@firstbeat/shared'
 
 /**
  * Spotify integration boundary. Everything Spotify-specific lives in
@@ -44,6 +51,12 @@ export interface SpotifyGate {
   listDevices(roomId: string): Promise<SpotifyDevicesResponse>
   /** The host's pick for the room (null = automatic: the active device). */
   selectDevice(roomId: string, deviceId: string | null): void
+  /** The connection has permission to read the account's own playlists. */
+  canReadPlaylists(): Promise<boolean>
+  /** The account's own playlists (host's song source picker). */
+  listPlaylists(): Promise<SpotifyPlaylistsResponse>
+  /** Songs of the given (own) playlists, cached for a few minutes. */
+  playlistTracks(playlistIds: readonly string[]): Promise<Track[]>
   /** Can this (built-in / custom) track be played on Spotify for the room? (Auto DJ checks first.) */
   isPlayable(roomId: string, track: Track): Promise<boolean>
   /** Drops per-room Spotify state when the room closes. */
@@ -102,5 +115,8 @@ export function disabledSpotifyGate(
     listDevices: async () => ({ status: 'not_authorized' }),
     selectDevice: () => {},
     isPlayable: async () => false,
+    canReadPlaylists: async () => false,
+    listPlaylists: async () => ({ status: 'not_authorized' }),
+    playlistTracks: async () => [],
   }
 }

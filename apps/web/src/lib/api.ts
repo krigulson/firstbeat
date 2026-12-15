@@ -8,7 +8,9 @@ import type {
   ProviderInfo,
   ServerInfoResponse,
   SessionResponse,
+  RoomPlaylist,
   SpotifyDevicesResponse,
+  SpotifyPlaylistsResponse,
   SpotifyLinkResponse,
   SpotifyStatusResponse,
   TvDeviceInfo,
@@ -124,6 +126,16 @@ export const api = {
   },
   spotifySelectDevice(token: string, deviceId: string | null): Promise<{ ok: true }> {
     return request<{ ok: true }>('POST', '/api/spotify/device', { deviceId }, token)
+  },
+  /** The account's own playlists (host session, or on the server computer without one). */
+  spotifyPlaylists(token?: string): Promise<SpotifyPlaylistsResponse> {
+    return request<SpotifyPlaylistsResponse>('GET', '/api/spotify/playlists', undefined, token, 20_000)
+  },
+  roomPlaylists(token: string): Promise<{ playlists: RoomPlaylist[] }> {
+    return request<{ playlists: RoomPlaylist[] }>('GET', '/api/spotify/room-playlists', undefined, token)
+  },
+  setRoomPlaylists(token: string, playlists: RoomPlaylist[]): Promise<{ ok: true }> {
+    return request<{ ok: true }>('POST', '/api/spotify/room-playlists', { playlists }, token)
   },
   spotifyDisconnect(token?: string): Promise<{ ok: true }> {
     return request<{ ok: true }>('POST', '/api/spotify/disconnect', {}, token)
