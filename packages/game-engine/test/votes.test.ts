@@ -216,3 +216,34 @@ describe('answer votes at the reveal (D-024)', () => {
     expect(votesOf(h)).toEqual([])
   })
 })
+
+describe('track facts (D-024)', () => {
+  const fact = { text: 'A famous song.', about: 'song' as const, lang: 'en' as const, source: { label: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/X' } }
+
+  it('stays hidden until the reveal, and can still arrive during it', () => {
+    const h = new Harness({ settings: { validationMode: 'automatic', stealingEnabled: false } })
+    h.start()
+    h.toListening(makeTrack(0))
+    h.ok({ type: 'SET_TRACK_FACT', roundNumber: 1, fact })
+    expect(JSON.stringify(h.pub())).not.toContain(fact.text)
+    for (const id of h.playerIds) expect(JSON.stringify(h.priv(id))).not.toContain(fact.text)
+    h.next()
+    expect(h.round().reveal!.fact).toEqual(fact)
+
+    const late = new Harness()
+    late.start()
+    late.toListening(makeTrack(0))
+    late.next()
+    expect(late.round().reveal!.fact).toBeNull()
+    late.ok({ type: 'SET_TRACK_FACT', roundNumber: 1, fact })
+    expect(late.round().reveal!.fact).toEqual(fact)
+  })
+
+  it('is refused for another round', () => {
+    const h = new Harness()
+    h.start()
+    h.toListening(makeTrack(0))
+    expect(h.err({ type: 'SET_TRACK_FACT', roundNumber: 2, fact })).toBe('STALE')
+  })
+})
+
