@@ -412,6 +412,34 @@ describe.skipIf(!ENGINE_READY)('Gameplay with the real engine', () => {
     await h.host.waitForState((s) => s.settings.rounds === 3, 'settings applied')
   })
 
+  it('lets only the host change timing during a game, with validated values', async () => {
+    const h = await game({ playerCount: 2, settings: { rounds: 4 } })
+    expect(await h.host.request('room:updateLiveSettings', { answerTimeSec: 30 })).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_PHASE' },
+    })
+    await startGame(h)
+    const guest = h.players[0]!
+    expect(await guest.request('room:updateLiveSettings', { answerTimeSec: 30 })).toMatchObject({
+      ok: false,
+      error: { code: 'NOT_HOST' },
+    })
+    expect(await h.host.request('room:updateLiveSettings', { answerTimeSec: 999 })).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD' },
+    })
+    // Only timing fields: anything else is refused by the schema.
+    expect(await h.host.request('room:updateLiveSettings', { playbackMode: 'demo' } as never)).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD' },
+    })
+    expect(await h.host.request('room:updateLiveSettings', { answerTimeSec: 30, clipDurationSec: 20, rounds: 6 })).toEqual({ ok: true })
+    await h.host.waitForState(
+      (st) => st.settings.answerTimeSec === 30 && st.settings.clipDurationSec === 20 && st.totalRounds === 6,
+      'live settings applied',
+    )
+  })
+
   it('plays a full game to GAME_COMPLETE, persists results and starts again', async () => {
     const h = await game({ playerCount: 3, settings: { rounds: 2 } })
     await startGame(h)

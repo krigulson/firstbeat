@@ -169,6 +169,21 @@ export const roomSettingsPatchSchema = z
 
 export type RoomSettingsPatch = z.infer<typeof roomSettingsPatchSchema>
 
+/**
+ * Settings the host may change DURING a game (from the next clip / answer / selection on):
+ * clip length, answer time, DJ selection time and the number of rounds.
+ */
+export const liveSettingsPatchSchema = z
+  .object({
+    clipDurationSec: z.number().int().min(5).max(30),
+    answerTimeSec: z.number().int().min(5).max(60),
+    trackSelectionTimeSec: z.number().int().min(10).max(120),
+    rounds: z.number().int().min(1).max(50),
+  })
+  .partial()
+  .strict()
+export type LiveSettingsPatch = z.infer<typeof liveSettingsPatchSchema>
+
 /** Applies a validated patch and re-validates the result. Returns null if the result is invalid. */
 export function applySettingsPatch(current: RoomSettings, patch: RoomSettingsPatch): RoomSettings | null {
   const merged = {

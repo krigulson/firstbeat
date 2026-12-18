@@ -26,6 +26,7 @@ import {
   type PublicRoomState,
   type RevealInfo,
   type RoomSettingsPatch,
+  type LiveSettingsPatch,
   type ServerToClientEvents,
   type SpectatorState,
   type SyncPayload,
@@ -475,6 +476,7 @@ export const useRoomStore = defineStore('room', () => {
   // ───────────────────────────── actions ─────────────────────────────
   const actions = {
     updateSettings: (patch: RoomSettingsPatch) => run('room:updateSettings', [patch]),
+    updateLiveSettings: (patch: LiveSettingsPatch) => run('room:updateLiveSettings', [patch]),
     updateProfile: (profile: PlayerProfileInput) => run('room:updateProfile', [profile]),
     kick: (playerId: string) => run('room:kick', [{ playerId }]),
     transferHost: (playerId: string) => run('room:transferHost', [{ playerId }]),

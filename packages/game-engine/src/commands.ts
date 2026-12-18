@@ -212,6 +212,18 @@ export function dispatch(ctx: Ctx, cmd: EngineCommand, now: number): DispatchOut
       s.settings = next
       return
     }
+    case 'UPDATE_LIVE_SETTINGS': {
+      requireHost(s, cmd.by)
+      requirePhase(ctx, cmd.type)
+      const currentRound = s.round?.number ?? 0
+      if (cmd.patch.rounds != null && cmd.patch.rounds < Math.max(1, currentRound))
+        fail('INVALID_SETTINGS', 'Rounds cannot go below the current round')
+      const next = applySettingsPatch(s.settings, cmd.patch)
+      if (!next) fail('INVALID_SETTINGS')
+      if (JSON.stringify(next) === JSON.stringify(s.settings)) ctx.noop = true
+      s.settings = next
+      return
+    }
     case 'SET_PLAYBACK_CONTROLLER': {
       requireHost(s, cmd.by)
       requirePhase(ctx, cmd.type)

@@ -518,7 +518,9 @@
     "skipConfirm": "Kas jätta see voor vahele?",
     "endGame": "Lõpeta mäng kohe",
     "endConfirm": "Kas lõpetada mäng ja näidata tulemusi?",
-    "changeController": "Vaheta heliseadet"
+    "changeController": "Vaheta heliseadet",
+    "timing": "Ajastus",
+    "timingHint": "Muudatus kehtib järgmisest loost või vastusest."
   },
   "suspended": {
     "paused": "Mäng on peatatud",

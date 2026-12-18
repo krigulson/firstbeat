@@ -211,3 +211,14 @@ was illogical, and categories/Auto DJ leaned on the curated catalog.
   jõululood/Eurovisioon — combinations of existing categories. Estonian Christmas and Eurovision are
   searched with Estonian words ("jõulud", "eesti laul") rather than genre tags.
 
+## D-024 Playtest with friends: smoother clips, live timing (owner, 2026-12-18)
+Feedback from the first evening with friends, agreed with the owner item by item (stage 1 of 3).
+- **No audible jump at the clip start.** The desktop Spotify app ignores `position_ms` and started the
+  song from 0:00 before our seek. During PREPARING_PLAYBACK the server now cues the clip silently:
+  device volume 0 → play at the clip start → seek if needed → pause → volume restored (always, also on
+  failure). The synchronized start then only resumes (`PUT /me/player/play` without a body). A clip
+  paused by a buzz also resumes from where it stopped. Devices without volume control keep the old
+  play-then-seek path.
+- **Timing during the game.** The host menu has "Ajastus": clip length, answer time, DJ selection time,
+  rounds. Host-only `room:updateLiveSettings` (own strict schema: only these four fields) →
+  `UPDATE_LIVE_SETTINGS`; values apply from the next use, never to a running timer.

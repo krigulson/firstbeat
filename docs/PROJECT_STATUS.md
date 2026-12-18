@@ -38,6 +38,8 @@ _Last updated: 2026-12-14 (Phase 5 complete — initial release candidate)_
 | Seek when a device ignores the start position | 🧪 (D-022) | Unit tests |
 | Own Spotify playlists as song source | 🧪 (D-023) | Unit/server tests with fakes, browser check of the picker; needs one Spotify reconnect for the new permission; not yet with the real account |
 | Estonian quick sub-categories | ✅ (D-023) | Browser-checked |
+| Silent clip cue-in (no audible jump) | 🧪 (D-024) | Unit tests with a fake Spotify; not yet heard with the real desktop app |
+| Host changes timing mid-game | ✅ (D-024) | Engine + server tests |
 | Server | ✅ | Fastify REST + Socket.IO, sessions (hashed tokens), runtimes, playback routing, per-IP caps, lookup throttle, trusted-proxy rules, CSP, in-memory + Postgres — 103 tests |
 | Web app | ✅ | Vue 3 PWA, ~30 design-system components, all screens per phase × role, TV mode, demo synth, manual DJ prompts, et/en — 61 tests |
 | E2E | ✅ | 28 Playwright specs incl. simultaneous buzz, steal, winner-takes-DJ, reconnect, play again, TV privacy, small phones, i18n |

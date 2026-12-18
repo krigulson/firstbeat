@@ -24,6 +24,7 @@ import type {
   PublicRoomState,
   RoomSettings,
   RoomSettingsPatch,
+  LiveSettingsPatch,
   Rng,
   SpectatorState,
   Track,
@@ -49,6 +50,12 @@ export type EngineCommand =
   | { type: 'TRANSFER_HOST'; by: string; playerId: string }
   // ── lobby / host controls ──
   | { type: 'UPDATE_SETTINGS'; by: string; patch: RoomSettingsPatch }
+  /**
+   * Host, during a game: clip length / answer time / selection time / rounds. Applies from the next
+   * clip lock-in, answer attempt or selection on; the running timer is not changed. `rounds` can't go
+   * below the current round.
+   */
+  | { type: 'UPDATE_LIVE_SETTINGS'; by: string; patch: LiveSettingsPatch }
   | { type: 'SET_PLAYBACK_CONTROLLER'; by: string; participantId: string }
   /** Server reports provider-level readiness (e.g. Spotify authorized + device present). */
   | { type: 'PROVIDER_STATUS'; status: 'ready' | 'not_ready' | 'unavailable' }

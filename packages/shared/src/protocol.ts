@@ -9,7 +9,7 @@
  * Every client→server event takes an ack callback receiving an Ack<T>.
  */
 import type { CustomTrackInput, ClipWindow, TrackCandidate } from './track'
-import type { RoomSettings, RoomSettingsPatch, CriterionId } from './settings'
+import type { RoomSettings, RoomSettingsPatch, LiveSettingsPatch, CriterionId } from './settings'
 import type {
   AnswerInput,
   AvatarSpec,
@@ -311,6 +311,8 @@ export interface ClientToServerEvents {
   'clock:ping': (payload: { clientSentAt: number }, ack: (res: Ack<{ clientSentAt: number; serverNow: number }>) => void) => void
 
   'room:updateSettings': (patch: RoomSettingsPatch, ack: (res: Ack) => void) => void
+  /** Host only, during a game: clip length / answer time / selection time / rounds. */
+  'room:updateLiveSettings': (patch: LiveSettingsPatch, ack: (res: Ack) => void) => void
   'room:updateProfile': (profile: PlayerProfileInput, ack: (res: Ack) => void) => void
   'room:kick': (payload: { playerId: string }, ack: (res: Ack) => void) => void
   'room:transferHost': (payload: { playerId: string }, ack: (res: Ack) => void) => void

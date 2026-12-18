@@ -116,7 +116,7 @@ allowed phases (`COMMAND_PHASES`) return `INVALID_PHASE`.
 `ABORTED` rooms reject every command with `ROOM_CLOSED`. Otherwise each command is checked, in order, for:
 
 1. **Membership** – `by` / `playerId` exists in the room (else `PLAYER_NOT_FOUND`).
-2. **Permission** – host-only commands (`UPDATE_SETTINGS`, `KICK`, `KICK_SPECTATOR`, `TRANSFER_HOST`,
+2. **Permission** – host-only commands (`UPDATE_SETTINGS`, `UPDATE_LIVE_SETTINGS`, `KICK`, `KICK_SPECTATOR`, `TRANSFER_HOST`,
    `SET_PLAYBACK_CONTROLLER`, `START_GAME`, `PAUSE`, `RESUME`, `SKIP_ROUND`, `END_GAME`, `PLAY_AGAIN`,
    `RETURN_TO_LOBBY`) → `NOT_HOST`;
    DJ-only (`SELECT_TRACK`, `REVIEW_DECISION`) → `NOT_DJ`; `PLAYBACK_REPORT` only from the current
@@ -456,7 +456,10 @@ players and settings; `RETURN_TO_LOBBY` keeps players, resets scores. Emits `GAM
 and `game_finished` (`winnerId` = the unique top scorer with a positive score, else `null`).
 **Decision:** `END_GAME` mid-round records the interrupted round only if it already has a resolved
 attempt. Rounds abandoned without a track are not recorded. Settings may be changed in LOBBY and
-GAME_COMPLETE (before Play Again).
+GAME_COMPLETE (before Play Again). During a game the host may change only the timing with
+`UPDATE_LIVE_SETTINGS` (clip length, answer time, DJ selection time, rounds — D-024): a running timer
+keeps its deadline; the new values apply from the next clip lock-in / answer attempt / selection, and
+`rounds` cannot go below the current round.
 
 ## Auto DJ (D-020)
 

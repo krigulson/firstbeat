@@ -14,6 +14,7 @@ import {
   playbackReportSchema,
   playerProfileSchema,
   roomSettingsPatchSchema,
+  liveSettingsPatchSchema,
   setPlaybackControllerSchema,
   transferHostSchema,
 } from '@firstbeat/shared'
@@ -162,6 +163,11 @@ export function attachSocketGateway(io: GameServer, options: GatewayOptions): vo
       schema: roomSettingsPatchSchema,
       roles: 'player',
       handle: ({ room: r, participantId }, patch) => r.updateSettings(participantId, patch),
+    })
+    on('room:updateLiveSettings', {
+      schema: liveSettingsPatchSchema,
+      roles: 'player',
+      handle: ({ room: r, participantId }, patch) => r.updateLiveSettings(participantId, patch),
     })
     on('room:updateProfile', {
       schema: playerProfileSchema,

@@ -12,6 +12,7 @@ import type {
   PlayerProfileInput,
   PublicRoomState,
   RoomSettingsPatch,
+  LiveSettingsPatch,
   SyncPayload,
   Track,
   TrackCandidate,
@@ -304,6 +305,11 @@ export class RoomRuntime {
     }
     this.dispatchOrThrow({ type: 'UPDATE_SETTINGS', by, patch })
     if (patch.playbackMode === 'spotify') this.dispatch({ type: 'PROVIDER_STATUS', status: 'ready' })
+  }
+
+  /** Host, during a game: clip length / answer time / selection time / rounds (next use on). */
+  updateLiveSettings(by: string, patch: LiveSettingsPatch): void {
+    this.dispatchOrThrow({ type: 'UPDATE_LIVE_SETTINGS', by, patch })
   }
 
   /** Re-evaluates provider readiness (e.g. after Spotify connect/disconnect). */

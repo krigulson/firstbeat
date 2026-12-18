@@ -518,7 +518,9 @@
     "skipConfirm": "Skip this round?",
     "endGame": "End game now",
     "endConfirm": "End the game and show results?",
-    "changeController": "Change sound device"
+    "changeController": "Change sound device",
+    "timing": "Timing",
+    "timingHint": "Changes apply from the next song or answer."
   },
   "suspended": {
     "paused": "Game paused",
