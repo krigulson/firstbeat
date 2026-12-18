@@ -291,3 +291,9 @@ Feedback from the first evening with friends, agreed with the owner item by item
   locked while a clip plays or someone answers (COUNTDOWN … STEAL), so nobody looks up what they hear.
   On their DJ turn the queue is shown above the suggestions; a picked queued song leaves the queue; a
   song someone else played meanwhile is marked "mängitud" and can't be picked. Not with Auto DJ.
+- **Livelier TV.** Streaks: the engine counts rounds in a row with points per player
+  (`PublicPlayer.streak`, updated when a round completes, after the votes; the DJ's own round keeps
+  it; reset with the scores) and emits `streak` from 3 — a toast "🔥 Mari: 3 vooru järjest!" and a
+  sound; leaderboards show 🔥N from 2. The TV opens each round with a big animated "VOOR N" and flashes
+  ⚡ when someone buzzes (shorter in lite mode, off with reduced motion). Together with the facts,
+  votes, reactions, sounds and background music.

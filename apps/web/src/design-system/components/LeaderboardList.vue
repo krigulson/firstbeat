@@ -19,7 +19,14 @@ const props = withDefaults(
     limit?: number
     size?: 'sm' | 'md' | 'lg'
   }>(),
-  { previousRanks: () => ({}), meId: null, showChanges: false, roundPoints: null, limit: 0, size: 'md' },
+  {
+    previousRanks: () => ({}),
+    meId: null,
+    showChanges: false,
+    roundPoints: null,
+    limit: 0,
+    size: 'md',
+  },
 )
 
 const { t } = useI18n()
@@ -41,14 +48,32 @@ const hasLeader = computed(() => props.players.some((p) => p.score > 0))
       :class="{ 'is-me': row.player.id === meId, 'is-first': row.rank === 1 }"
     >
       <span class="fb-lb__rank fb-num">
-        <AppIcon v-if="row.rank === 1 && hasLeader" class="fb-lb__crown" name="crown" :size="size === 'lg' ? 22 : 18" :label="t('common.rank', { n: 1 })" />
+        <AppIcon
+          v-if="row.rank === 1 && hasLeader"
+          class="fb-lb__crown"
+          name="crown"
+          :size="size === 'lg' ? 22 : 18"
+          :label="t('common.rank', { n: 1 })"
+        />
         <template v-else>{{ row.rank }}</template>
       </span>
-      <PlayerAvatar :avatar="row.player.avatar" :size="avatarSize" :online="row.player.connected ? null : false" :dj="row.player.isDj" />
+      <PlayerAvatar
+        :avatar="row.player.avatar"
+        :size="avatarSize"
+        :online="row.player.connected ? null : false"
+        :dj="row.player.isDj"
+      />
       <span class="fb-lb__name">
         {{ row.player.name }}
         <span v-if="row.player.id === meId" class="fb-sr-only">({{ t('leaderboard.you') }})</span>
       </span>
+      <span
+        v-if="(row.player.streak ?? 0) >= 2"
+        class="fb-lb__streak fb-num"
+        :aria-label="t('leaderboard.streak', { n: row.player.streak })"
+        data-testid="streak"
+        >🔥{{ row.player.streak }}</span
+      >
       <span
         v-if="showChanges && row.rankChange !== 0"
         class="fb-lb__change"
@@ -59,9 +84,14 @@ const hasLeader = computed(() => props.players.some((p) => p.score > 0))
             : t('leaderboard.rankChangeDown', { n: -row.rankChange })
         "
       >
-        <AppIcon :name="row.rankChange > 0 ? 'caret-up' : 'caret-down'" :size="14" />{{ Math.abs(row.rankChange) }}
+        <AppIcon :name="row.rankChange > 0 ? 'caret-up' : 'caret-down'" :size="14" />{{
+          Math.abs(row.rankChange)
+        }}
       </span>
-      <span v-if="roundPoints && (roundPoints[row.player.id] ?? 0) !== 0" class="fb-lb__delta fb-num">
+      <span
+        v-if="roundPoints && (roundPoints[row.player.id] ?? 0) !== 0"
+        class="fb-lb__delta fb-num"
+      >
         {{ (roundPoints[row.player.id] ?? 0) > 0 ? '+' : '' }}{{ roundPoints[row.player.id] }}
       </span>
       <span class="fb-lb__score">
@@ -111,6 +141,19 @@ const hasLeader = computed(() => props.players.some((p) => p.score > 0))
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
+}
+.fb-lb__streak {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 120, 40, 0.18);
+  color: #ffb27a;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  animation: fb-pop-in 0.4s var(--fb-ease-spring) both;
+}
+.fb-lb--lg .fb-lb__streak {
+  font-size: 1rem;
 }
 .fb-lb__change {
   display: inline-flex;

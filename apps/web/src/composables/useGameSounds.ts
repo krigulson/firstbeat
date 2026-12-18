@@ -36,6 +36,9 @@ export function useGameSounds(device: SfxDevice) {
       case 'answer_vote_result':
         sfx.play(e.accepted ? 'voteYes' : 'voteNo')
         break
+      case 'streak':
+        sfx.play('streak', 300)
+        break
       case 'game_finished':
         sfx.play('fanfare')
         break

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RoomSettingsPatch } from '@firstbeat/shared'
-import { CLOSE_TITLE, Harness, TIMINGS, makeTrack } from './harness'
+import { CLOSE_TITLE, Harness, TIMINGS, correctAnswer, makeTrack } from './harness'
 
 /** Automatic validation, no steals: a wrong / near-miss answer goes straight to the reveal. */
 function revealAfter(answer: { title?: string; artist?: string }, settings: RoomSettingsPatch = {}) {
@@ -292,5 +292,40 @@ describe('"Ütle valjusti" — answers said out loud (D-024)', () => {
     h.next()
     expect(h.phase()).toBe('TRACK_REVEAL')
     expect(h.round().reveal!.votes).toHaveLength(3)
+  })
+})
+
+describe('streaks (D-024)', () => {
+  it('count rounds in a row with points, keep through own DJ rounds, reset on a miss, announce from 3', () => {
+    const h = new Harness({ players: 4, settings: { rounds: 6, djRotation: 'round_robin', validationMode: 'automatic', stealingEnabled: false } })
+    h.start()
+    const scorer = 'p3'
+    const streakOf = (id: string) => h.pub().players.find((p) => p.id === id)!.streak
+    const history: number[] = []
+    const expected: number[] = []
+    let running = 0
+    for (let r = 0; r < 4; r++) {
+      const track = makeTrack(r)
+      h.toListening(track)
+      if (h.dj() !== scorer) running++ // the DJ round keeps the streak as it is
+      expected.push(running)
+      if (h.dj() !== scorer) {
+        h.answerFully(scorer, correctAnswer(track))
+        h.advance(TIMINGS.answerResultMs)
+      } else {
+        h.next() // nobody buzzes in the scorer's DJ round
+      }
+      expect(h.phase()).toBe('TRACK_REVEAL')
+      h.next()
+      expect(h.phase()).toBe('ROUND_COMPLETE')
+      history.push(streakOf(scorer))
+      h.finishRound()
+    }
+    // p3 scores in the three rounds where they are not the DJ; their own DJ round keeps the count.
+    expect(history).toEqual(expected)
+    expect(history.at(-1)).toBe(3)
+    expect(h.events('streak')).toEqual([{ type: 'streak', playerId: scorer, count: 3 }])
+    // Everyone else never scored.
+    expect(streakOf('p1')).toBe(0)
   })
 })

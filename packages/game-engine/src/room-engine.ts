@@ -246,6 +246,7 @@ export const createRoomEngine: CreateRoomEngine = (options) => {
         connected: true,
         disconnectedAt: null,
         score: 0,
+        streak: 0,
         latencyMs: null,
         joinedAt: now,
       },
@@ -295,6 +296,7 @@ function assertEngineState(data: unknown): asserts data is EngineState {
 function normalizeState(s: EngineState): void {
   const settings = s.settings as Partial<EngineState['settings']>
   settings.answerStyle ??= 'type'
+  for (const p of s.players as Array<Partial<EngineState['players'][number]>>) p.streak ??= 0
   const round = s.round as (Partial<EngineState['round']> & Record<string, unknown>) | null
   if (!round) return
   round.suggestionsRequestId ??= null

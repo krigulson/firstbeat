@@ -14,6 +14,7 @@ const player = (id: string, name: string, score: number, seat: number): PublicPl
   score,
   seat,
   latencyMs: null,
+  streak: 0,
 })
 
 function render(props: InstanceType<typeof LeaderboardList>['$props']) {

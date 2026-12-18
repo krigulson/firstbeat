@@ -38,12 +38,12 @@ export interface Fixture {
 }
 
 const PLAYERS: PublicPlayer[] = [
-  { id: 'p1', name: 'Karl', avatar: { emoji: '🎧', hue: 262 }, isHost: true, isDj: false, connected: true, score: 45, seat: 0, latencyMs: 38 },
-  { id: 'p2', name: 'Liis', avatar: { emoji: '🦄', hue: 315 }, isHost: false, isDj: false, connected: true, score: 40, seat: 1, latencyMs: 52 },
-  { id: 'p3', name: 'Martin', avatar: { emoji: '🎸', hue: 190 }, isHost: false, isDj: false, connected: true, score: 35, seat: 2, latencyMs: 61 },
-  { id: 'p4', name: 'Ellise', avatar: { emoji: '🌈', hue: 340 }, isHost: false, isDj: false, connected: true, score: 25, seat: 3, latencyMs: 44 },
-  { id: 'p5', name: 'Rasmus', avatar: { emoji: '🐯', hue: 32 }, isHost: false, isDj: false, connected: true, score: 20, seat: 4, latencyMs: 70 },
-  { id: 'p6', name: 'Kertu', avatar: { emoji: '🎤', hue: 140 }, isHost: false, isDj: false, connected: false, score: 15, seat: 5, latencyMs: null },
+  { id: 'p1', name: 'Karl', avatar: { emoji: '🎧', hue: 262 }, isHost: true, isDj: false, connected: true, score: 45, seat: 0, latencyMs: 38, streak: 0 },
+  { id: 'p2', name: 'Liis', avatar: { emoji: '🦄', hue: 315 }, isHost: false, isDj: false, connected: true, score: 40, seat: 1, latencyMs: 52, streak: 3 },
+  { id: 'p3', name: 'Martin', avatar: { emoji: '🎸', hue: 190 }, isHost: false, isDj: false, connected: true, score: 35, seat: 2, latencyMs: 61, streak: 0 },
+  { id: 'p4', name: 'Ellise', avatar: { emoji: '🌈', hue: 340 }, isHost: false, isDj: false, connected: true, score: 25, seat: 3, latencyMs: 44, streak: 0 },
+  { id: 'p5', name: 'Rasmus', avatar: { emoji: '🐯', hue: 32 }, isHost: false, isDj: false, connected: true, score: 20, seat: 4, latencyMs: 70, streak: 0 },
+  { id: 'p6', name: 'Kertu', avatar: { emoji: '🎤', hue: 140 }, isHost: false, isDj: false, connected: false, score: 15, seat: 5, latencyMs: null, streak: 0 },
 ]
 
 const SUGGESTIONS: TrackCandidate[] = [
@@ -457,6 +457,8 @@ export function buildFixtures(now: number): Fixture[] {
 
   // ── TV ──
   tv('tv-lobby', 'TV — lobby', build({ now, phase: 'LOBBY', meId: null, scores: { p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 } }))
+  tv('tv-dj-announce', 'TV — new round intro', build({ now, phase: 'DJ_SELECTION', meId: null, deadlineIn: 2_500, round: { trackSelected: false } }))
+  tv('tv-buzz', 'TV — buzz flash', build({ now, phase: 'BUZZ_LOCKED', meId: null, deadlineIn: 1_200, round: lockedRound }))
   tv('tv-pick', 'TV — DJ picking', build({ now, phase: 'TRACK_SELECTION', meId: null, deadlineIn: 21_000, round: { trackSelected: false } }))
   tv('tv-countdown', 'TV — countdown', build({ now, phase: 'COUNTDOWN', meId: null, deadlineIn: 4_400 }))
   tv('tv-listening', 'TV — listening (concept)', build({ now, phase: 'LISTENING', meId: null, deadlineIn: 13_000, round: listeningRound(now) }))

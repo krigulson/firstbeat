@@ -53,6 +53,8 @@ export interface PublicPlayer {
   seat: number
   /** Server-measured round-trip latency, diagnostics only. Never used to pick a buzz winner. */
   latencyMs: number | null
+  /** Rounds in a row in which this player scored (DJ rounds don't break it; D-024). */
+  streak: number
 }
 
 export type CriterionStatus = 'open' | 'awarded' | 'closed'

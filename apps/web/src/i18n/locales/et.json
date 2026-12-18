@@ -574,7 +574,8 @@
     "rankChangeUp": "Tõusis {n} koha võrra",
     "rankChangeDown": "Langes {n} koha võrra",
     "noChange": "Muutuseta",
-    "you": "Sina"
+    "you": "Sina",
+    "streak": "{n} vooru järjest punkte"
   },
   "tv": {
     "title": "TV-režiim",
@@ -593,7 +594,8 @@
     "fullscreen": "Täisekraan",
     "exitFullscreen": "Välju täisekraanist",
     "effectsLite": "Efektid: kerged",
-    "effectsFull": "Efektid: täis"
+    "effectsFull": "Efektid: täis",
+    "roundIntro": "VOOR {n}"
   },
   "notices": {
     "generic": "Tähelepanu!",
@@ -601,7 +603,8 @@
     "player_joined": "{name} liitus",
     "player_left": "{name} lahkus",
     "player_kicked": "{name} eemaldati",
-    "game_started": "Mäng algab!"
+    "game_started": "Mäng algab!",
+    "streak": "🔥 {name}: {n} vooru järjest!"
   },
   "spotify": {
     "title": "Spotify",

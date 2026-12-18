@@ -31,6 +31,9 @@ export function useGameEffects(options: { haptics?: boolean } = {}) {
         if (e.points > 0 && e.playerId === me) celebrate('burst')
         break
       // game_finished: the results screen fires its own confetti on mount (also after a reconnect).
+      case 'streak':
+        toasts.info(t('notices.streak', { name: name(e.playerId), n: e.count }))
+        break
       case 'host_changed':
         toasts.info(t('notices.host_changed', { name: name(e.playerId) }))
         break

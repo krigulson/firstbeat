@@ -42,6 +42,7 @@ describe('rankPlayers', () => {
     score,
     seat,
     latencyMs: null,
+    streak: 0,
   })
 
   it('uses competition ranking with ties and seat order', () => {

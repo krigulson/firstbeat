@@ -152,6 +152,7 @@ export function buildPublicState(s: EngineState, now: number): PublicRoomState {
       score: p.score,
       seat: p.seat,
       latencyMs: p.latencyMs,
+      streak: p.streak,
     })),
     hostId: s.hostId,
     spectatorCount: s.spectators.filter((sp) => sp.connected).length,

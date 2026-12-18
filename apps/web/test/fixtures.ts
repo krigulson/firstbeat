@@ -13,7 +13,7 @@ export function publicState(overrides: Partial<PublicRoomState> = {}): PublicRoo
     deadline: null,
     settings: DEFAULT_ROOM_SETTINGS,
     players: [
-      { id: 'p1', name: 'Karl', avatar: { emoji: '🎧', hue: 262 }, isHost: true, isDj: false, connected: true, score: 0, seat: 0, latencyMs: null },
+      { id: 'p1', name: 'Karl', avatar: { emoji: '🎧', hue: 262 }, isHost: true, isDj: false, connected: true, score: 0, seat: 0, latencyMs: null, streak: 0 },
     ],
     hostId: 'p1',
     spectatorCount: 0,

@@ -91,6 +91,7 @@ export function dispatch(ctx: Ctx, cmd: EngineCommand, now: number): DispatchOut
         connected: true,
         disconnectedAt: null,
         score: 0,
+        streak: 0,
         latencyMs: null,
         joinedAt: now,
       })

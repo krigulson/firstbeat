@@ -45,6 +45,8 @@ export interface PlayerRecord {
   score: number
   latencyMs: number | null
   joinedAt: number
+  /** Rounds in a row with points (updated when a round completes; D-024). */
+  streak: number
 }
 
 export interface SpectatorRecord {

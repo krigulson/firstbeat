@@ -238,7 +238,10 @@ function resolveDj(
 export function startGame(ctx: Ctx, at: number): void {
   const s = ctx.s
   s.gameNumber += 1
-  for (const p of s.players) p.score = 0
+  for (const p of s.players) {
+    p.score = 0
+    p.streak = 0
+  }
   s.game = { number: s.gameNumber, startedAt: at, playedTrackIds: [], rounds: [] }
   s.results = null
   emitEvent(ctx, { type: 'game_started', gameNumber: s.gameNumber })
@@ -816,7 +819,24 @@ export function rerecordRound(s: EngineState, round: RoundState): void {
 }
 
 export function enterRoundComplete(ctx: Ctx, at: number): void {
+  updateStreaks(ctx)
   setPhase(ctx, 'ROUND_COMPLETE', at, at + ctx.deps.timing.roundCompleteMs)
+}
+
+/**
+ * Votes are decided by now: a player who scored this round extends their streak, one who did not
+ * loses it; the DJ (who could not guess) keeps theirs. From 3 in a row each step is announced.
+ */
+function updateStreaks(ctx: Ctx): void {
+  const s = ctx.s
+  const round = s.round
+  const points = round?.reveal?.roundPoints
+  if (!round || !points) return
+  for (const p of s.players) {
+    if (p.id === round.djId) continue
+    p.streak = (points[p.id] ?? 0) > 0 ? p.streak + 1 : 0
+    if (p.streak >= 3) emitEvent(ctx, { type: 'streak', playerId: p.id, count: p.streak })
+  }
 }
 
 export function advanceAfterRound(ctx: Ctx, at: number): void {
@@ -869,7 +889,10 @@ export function enterGameComplete(ctx: Ctx, at: number): void {
 
 export function returnToLobby(ctx: Ctx, at: number): void {
   const s = ctx.s
-  for (const p of s.players) p.score = 0
+  for (const p of s.players) {
+    p.score = 0
+    p.streak = 0
+  }
   s.round = null
   s.game = null
   s.results = null

@@ -3,7 +3,7 @@
  * Every effect is short and schedules its own nodes on `dest`; nodes stop themselves.
  */
 
-export const SFX_NAMES = ['tick', 'go', 'buzz', 'correct', 'wrong', 'steal', 'reveal', 'lock', 'dj', 'fanfare', 'voteYes', 'voteNo'] as const
+export const SFX_NAMES = ['tick', 'go', 'buzz', 'correct', 'wrong', 'steal', 'reveal', 'lock', 'dj', 'fanfare', 'voteYes', 'voteNo', 'streak'] as const
 export type SfxName = (typeof SFX_NAMES)[number]
 
 interface ToneSpec {
@@ -118,6 +118,11 @@ const EFFECTS: Record<SfxName, (ctx: BaseAudioContext, dest: AudioNode, t: numbe
     tone(c, d, { type: 'triangle', freq: note(81), start: t + 0.1, dur: 0.3, gain: 0.25 })
   },
   voteNo: (c, d, t) => tone(c, d, { type: 'triangle', freq: note(57), freqEnd: note(52), start: t, dur: 0.35, gain: 0.28 }),
+  // 🔥 streak: a fast rising run.
+  streak: (c, d, t) => {
+    ;[67, 71, 74, 79, 83, 86].forEach((m, i) => tone(c, d, { type: 'square', freq: note(m), start: t + i * 0.045, dur: 0.12, gain: 0.12 }))
+    noise(c, d, t, 0.3, 0.25, 1500, 6000)
+  },
 }
 
 /** Plays `name` at context time `at` (default: now). */

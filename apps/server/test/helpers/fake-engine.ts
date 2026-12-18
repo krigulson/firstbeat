@@ -330,6 +330,7 @@ export class FakeEngine implements RoomEngine {
         score: p.score,
         seat: p.seat,
         latencyMs: p.latencyMs,
+        streak: 0,
       })),
       hostId: this.d.hostId,
       spectatorCount: this.d.spectators.filter((s) => s.connected).length,

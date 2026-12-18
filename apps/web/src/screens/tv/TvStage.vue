@@ -159,6 +159,14 @@ const playing = computed(() => round.value?.playback.status === 'playing')
 
         <template v-else-if="phase === 'DJ_SELECTION' || phase === 'TRACK_SELECTION'">
           <div class="fb-tv__focus">
+            <p
+              v-if="phase === 'DJ_SELECTION' && round"
+              :key="`intro-${round.number}`"
+              class="fb-tv__intro"
+              data-testid="round-intro"
+            >
+              {{ t('tv.roundIntro', { n: round.number }) }}
+            </p>
             <PlayerAvatar v-if="dj" :avatar="dj.avatar" :size="200" dj highlight />
             <p class="fb-tv__headline">
               {{
@@ -203,6 +211,14 @@ const playing = computed(() => round.value?.playback.status === 'playing')
         </template>
 
         <template v-else-if="phase === 'BUZZ_LOCKED' || phase === 'ANSWERING'">
+          <div
+            v-if="phase === 'BUZZ_LOCKED'"
+            :key="`flash-${round?.activeBuzz?.acceptedAt ?? 0}`"
+            class="fb-tv__flash"
+            aria-hidden="true"
+          >
+            ⚡
+          </div>
           <div class="fb-tv__focus">
             <PlayerAvatar v-if="answering" :avatar="answering.avatar" :size="220" highlight />
             <p class="fb-tv__headline">
@@ -592,6 +608,74 @@ const playing = computed(() => round.value?.playback.status === 'playing')
   color: var(--fb-text-faint);
   font-size: 0.8rem;
   opacity: 0.6;
+}
+.fb-tv__intro {
+  margin: 0 0 8px;
+  font-family: var(--fb-font-display);
+  font-size: 4.5rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: linear-gradient(90deg, #ff4fdb, #7b5cff, #00e5ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: fb-tv-intro 0.9s var(--fb-ease-spring) both;
+}
+@keyframes fb-tv-intro {
+  from {
+    opacity: 0;
+    transform: scale(1.6);
+    letter-spacing: 0.4em;
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    letter-spacing: 0.04em;
+  }
+}
+.fb-tv__flash {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22rem;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgba(255, 220, 90, 0.45),
+    rgba(255, 79, 219, 0.15) 45%,
+    transparent 70%
+  );
+  animation: fb-tv-flash 0.9s ease-out forwards;
+}
+@keyframes fb-tv-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+:global(.fb-lite) .fb-tv__flash {
+  animation-duration: 0.5s;
+  background: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-tv__flash,
+  .fb-tv__intro {
+    animation: none;
+  }
+  .fb-tv__flash {
+    display: none;
+  }
 }
 .fb-tv__exit--attention {
   color: var(--fb-gold);

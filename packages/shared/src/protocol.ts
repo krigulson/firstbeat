@@ -306,6 +306,8 @@ export type GameEvent =
     }
   | { type: 'steal_opened'; roundNumber: number; criteria: CriterionId[] }
   | { type: 'round_revealed'; roundNumber: number }
+  /** A player scored in 3+ rounds in a row (sent at each new step from 3). */
+  | { type: 'streak'; playerId: string; count: number }
   | {
       type: 'answer_vote_result'
       roundNumber: number

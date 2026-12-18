@@ -574,7 +574,8 @@
     "rankChangeUp": "Up {n} places",
     "rankChangeDown": "Down {n} places",
     "noChange": "No change",
-    "you": "You"
+    "you": "You",
+    "streak": "{n} rounds in a row with points"
   },
   "tv": {
     "title": "TV mode",
@@ -593,7 +594,8 @@
     "fullscreen": "Fullscreen",
     "exitFullscreen": "Exit fullscreen",
     "effectsLite": "Effects: lite",
-    "effectsFull": "Effects: full"
+    "effectsFull": "Effects: full",
+    "roundIntro": "ROUND {n}"
   },
   "notices": {
     "generic": "Heads up!",
@@ -601,7 +603,8 @@
     "player_joined": "{name} joined",
     "player_left": "{name} left",
     "player_kicked": "{name} was removed",
-    "game_started": "Game on!"
+    "game_started": "Game on!",
+    "streak": "🔥 {name}: {n} in a row!"
   },
   "spotify": {
     "title": "Spotify",
