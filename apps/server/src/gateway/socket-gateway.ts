@@ -17,6 +17,7 @@ import {
   liveSettingsPatchSchema,
   answerVoteSchema,
   answerDisputeSchema,
+  reactionSchema,
   setPlaybackControllerSchema,
   transferHostSchema,
 } from '@firstbeat/shared'
@@ -60,7 +61,7 @@ interface HandlerSpec<E extends EventName, P> {
   /** Who may send this event. */
   roles: 'player' | 'any'
   /** Extra per-event budget on top of the generic one. */
-  limiter?: 'buzz' | 'search'
+  limiter?: 'buzz' | 'search' | 'reaction'
   handle: (ctx: HandlerContext, payload: P) => AckDataOf<E> | Promise<AckDataOf<E>>
 }
 
@@ -79,6 +80,7 @@ interface SocketLimiters {
   generic: TokenBucket
   buzz: TokenBucket
   search: TokenBucket
+  reaction: TokenBucket
 }
 
 /** Untyped view used only to register listeners that receive untrusted arguments. */
@@ -141,6 +143,7 @@ export function attachSocketGateway(io: GameServer, options: GatewayOptions): vo
       generic: new TokenBucket(RATE_LIMITS.socketEventsPerSecond, 1_000, now),
       buzz: new TokenBucket(RATE_LIMITS.buzzPerSecond, 1_000, now),
       search: new TokenBucket(RATE_LIMITS.searchPer10s, 10_000, now),
+      reaction: new TokenBucket(RATE_LIMITS.reactionsPer2s, 2_000, now),
     }
     const log = logger.child({ roomId: session.roomId, participantId: session.participantId, role: session.role })
 
@@ -247,6 +250,12 @@ export function attachSocketGateway(io: GameServer, options: GatewayOptions): vo
         r.dispatchOrThrow({ type: 'REVIEW_DECISION', by: participantId, reviewId: p.reviewId, accept: p.accept }),
     })
 
+    on('reaction:send', {
+      schema: reactionSchema,
+      roles: 'player',
+      limiter: 'reaction',
+      handle: ({ room: r, participantId }, p) => r.react(participantId, p.emoji),
+    })
     on('answer:vote', {
       schema: answerVoteSchema,
       roles: 'player',

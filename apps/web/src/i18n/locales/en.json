@@ -745,5 +745,10 @@
     "rejected": "Stays wrong",
     "disputeAsk": "Did the game get it wrong?",
     "disputeButton": "{criterion}: “{text}” was right!"
+  },
+  "reactions": {
+    "title": "Reactions",
+    "open": "Send a reaction",
+    "send": "Send {emoji}"
   }
 }

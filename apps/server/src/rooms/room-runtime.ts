@@ -13,6 +13,7 @@ import type {
   PublicRoomState,
   RoomSettingsPatch,
   LiveSettingsPatch,
+  ReactionEmoji,
   SyncPayload,
   Track,
   TrackCandidate,
@@ -89,6 +90,7 @@ export class RoomRuntime {
   readonly roomId: string
   readonly code: string
   private readonly connections = new Map<string, ParticipantConnection>()
+  private reactionSeq = 0
   private readonly coordinator: PlaybackCoordinator
   private readonly logger: Logger
   private timer: TimerHandle | null = null
@@ -305,6 +307,13 @@ export class RoomRuntime {
     }
     this.dispatchOrThrow({ type: 'UPDATE_SETTINGS', by, patch })
     if (patch.playbackMode === 'spotify') this.dispatch({ type: 'PROVIDER_STATUS', status: 'ready' })
+  }
+
+  /** Broadcasts a player's emoji reaction to the room (ephemeral; not engine state). */
+  react(by: string, emoji: ReactionEmoji): void {
+    if (this.closed) throw new AppError('ROOM_CLOSED')
+    if (!this.engine.hasPlayer(by)) throw new AppError('PLAYER_NOT_FOUND')
+    this.deps.transport.emit('room:reaction', { id: `r${++this.reactionSeq}`, playerId: by, emoji })
   }
 
   /** Host, during a game: clip length / answer time / selection time / rounds (next use on). */

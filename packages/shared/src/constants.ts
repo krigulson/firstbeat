@@ -65,9 +65,15 @@ export const RATE_LIMITS = {
   socketEventsPerSecond: 20,
   /** DJ search requests per 10 seconds. */
   searchPer10s: 8,
+  /** Emoji reactions per player per 2 seconds (spamming is part of the fun, flooding is not). */
+  reactionsPer2s: 6,
   /** Join/create attempts per IP per minute (HTTP). */
   joinPerMinute: 20,
 } as const
+
+/** The only emoji a player can send as a reaction (D-024). */
+export const REACTION_EMOJIS = ['🔥', '😂', '👏', '😱', '🎉', '❤️', '🤯', '💃'] as const
+export type ReactionEmoji = (typeof REACTION_EMOJIS)[number]
 
 export type TimingConfig = { -readonly [K in keyof typeof TIMING]: number }
 

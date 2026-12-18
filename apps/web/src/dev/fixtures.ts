@@ -9,6 +9,7 @@ import {
   type PublicPlayer,
   type PublicRoomState,
   type PublicRound,
+  type ReactionEmoji,
   type RevealInfo,
   type RoomSettings,
   type SpectatorState,
@@ -32,6 +33,8 @@ export interface Fixture {
     clip: { startMs: number; durationMs: number }
   } | null
   manualPrompt?: ManualPrompt
+  /** Emoji reactions the gallery replays every few seconds (preview of the reaction layer). */
+  reactions?: Array<{ playerId: string; emoji: ReactionEmoji }>
 }
 
 const PLAYERS: PublicPlayer[] = [
@@ -450,6 +453,16 @@ export function buildFixtures(now: number): Fixture[] {
   tv('tv-answering', 'TV — answering', build({ now, phase: 'ANSWERING', meId: null, deadlineIn: 11_000, round: answerRound }))
   tv('tv-validation', 'TV — answer result', build({ now, phase: 'ANSWER_VALIDATION', meId: null, deadlineIn: 2_000, round: { ...answerRound, attempts: [doneAttempt] } }))
   tv('tv-reveal-vote', 'TV — reveal with a vote', build({ now, phase: 'TRACK_REVEAL', meId: null, deadlineIn: 9_000, round: voteRound, scores: { p2: 55 } }))
+  const demoReactions: Fixture['reactions'] = [
+    { playerId: 'p2', emoji: '🔥' },
+    { playerId: 'p3', emoji: '😂' },
+    { playerId: 'p4', emoji: '🔥' },
+    { playerId: 'p5', emoji: '🎉' },
+    { playerId: 'p2', emoji: '😱' },
+    { playerId: 'p6', emoji: '👏' },
+  ]
+  tv('tv-reactions', 'TV — reveal with reactions', build({ now, phase: 'TRACK_REVEAL', meId: null, deadlineIn: 7_000, round: revealRound, scores: { p2: 55 } }), { reactions: demoReactions })
+  phone('reactions', 'Listening — reactions open', build({ now, phase: 'LISTENING', meId: 'p2', deadlineIn: 13_000, round: listeningRound(now), priv: { canBuzz: true, buzzBlockedReason: null } }), { reactions: demoReactions })
   tv('tv-reveal', 'TV — reveal', build({ now, phase: 'TRACK_REVEAL', meId: null, deadlineIn: 7_000, round: revealRound, scores: { p2: 55 } }))
   tv('tv-round-complete', 'TV — round complete', build({ now, phase: 'ROUND_COMPLETE', meId: null, deadlineIn: 4_500, round: revealRound, scores: { p2: 55 } }), { lastReveal })
   tv('tv-final', 'TV — podium', build({ now, phase: 'GAME_COMPLETE', meId: null, round: null, scores: finalScores, extra: { results } }))

@@ -7,6 +7,7 @@ import {
   ANSWER_FIELD_MAX_LENGTH,
   PLAYER_NAME_MAX_LENGTH,
   PLAYER_NAME_MIN_LENGTH,
+  REACTION_EMOJIS,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
   SEARCH_QUERY_MAX_LENGTH,
@@ -80,6 +81,7 @@ export const djSelectTrackSchema = z.union([
 ])
 
 export const djReviewSchema = z.object({ reviewId: id, accept: z.boolean() })
+export const reactionSchema = z.object({ emoji: z.enum(REACTION_EMOJIS) }).strict()
 export const answerVoteSchema = z.object({ voteId: id, accept: z.boolean() }).strict()
 export const answerDisputeSchema = z.object({ attemptId: id, criterion: z.enum(CRITERION_IDS) }).strict()
 

@@ -464,6 +464,27 @@ describe.skipIf(!ENGINE_READY)('Gameplay with the real engine', () => {
     await h.host.waitForState((s) => s.settings.rounds === 3, 'settings applied')
   })
 
+  it('broadcasts emoji reactions to everyone in the room, from the allowed set and rate-limited', async () => {
+    const h = await game({ playerCount: 2 })
+    const tv = await connectSpectator(h)
+    const [guest] = h.players
+    expect(await guest!.request('reaction:send', { emoji: '🔥' })).toEqual({ ok: true })
+    const seen = (c: TestClient) => c.received.filter((r) => r.name === 'room:reaction').map((r) => r.payload)
+    await until(() => seen(tv).length === 1 && seen(h.host).length === 1, 3_000, 'reaction delivered')
+    expect(seen(tv)[0]).toMatchObject({ playerId: guest!.id, emoji: '🔥' })
+    // Only the fixed emoji set; spectators (TVs) only watch.
+    expect(await guest!.request('reaction:send', { emoji: '<b>hi</b>' } as never)).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD' },
+    })
+    expect(await tv.request('reaction:send', { emoji: '🎉' })).toMatchObject({ ok: false, error: { code: 'UNAUTHORIZED' } })
+    // Flooding is cut off: 6 per 2 s (two already used above — invalid payloads count too).
+    const results = []
+    for (let i = 0; i < 8; i++) results.push(await guest!.request('reaction:send', { emoji: '😂' }))
+    expect(results.filter((r) => r.ok)).toHaveLength(4)
+    expect(results.at(-1)).toMatchObject({ ok: false, error: { code: 'RATE_LIMITED' } })
+  })
+
   it('lets only the host change timing during a game, with validated values', async () => {
     const h = await game({ playerCount: 2, settings: { rounds: 4 } })
     expect(await h.host.request('room:updateLiveSettings', { answerTimeSec: 30 })).toMatchObject({

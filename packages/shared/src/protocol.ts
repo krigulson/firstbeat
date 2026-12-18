@@ -8,6 +8,7 @@
  *
  * Every client→server event takes an ack callback receiving an Ack<T>.
  */
+import type { ReactionEmoji } from './constants'
 import type { CustomTrackInput, ClipWindow, TrackCandidate } from './track'
 import type { RoomSettings, RoomSettingsPatch, LiveSettingsPatch, CriterionId } from './settings'
 import type {
@@ -317,6 +318,13 @@ export type GameEvent =
   | { type: 'game_aborted' }
   | { type: 'notice'; key: string; params?: Record<string, string | number> }
 
+/** An emoji reaction broadcast to the room. */
+export interface RoomReaction {
+  id: string
+  playerId: string
+  emoji: ReactionEmoji
+}
+
 // ───────────────────────────── Socket events ─────────────────────────────
 
 export interface SyncPayload {
@@ -361,6 +369,8 @@ export interface ClientToServerEvents {
     ack: (res: Ack) => void,
   ) => void
   'dj:review': (payload: { reviewId: string; accept: boolean }, ack: (res: Ack) => void) => void
+  /** A player's emoji reaction, shown flying over every screen of the room (rate-limited). */
+  'reaction:send': (payload: { emoji: ReactionEmoji }, ack: (res: Ack) => void) => void
   /** TRACK_REVEAL: vote on another player's near-miss / disputed answer. */
   'answer:vote': (payload: { voteId: string; accept: boolean }, ack: (res: Ack) => void) => void
   /** TRACK_REVEAL: the answering player says the game judged their answer wrongly. */
@@ -384,6 +394,8 @@ export interface ServerToClientEvents {
   'state:private': (state: PrivatePlayerState) => void
   'state:spectator': (state: SpectatorState) => void
   'game:event': (event: GameEvent) => void
+  /** Someone in the room reacted (ephemeral, never stored). */
+  'room:reaction': (reaction: RoomReaction) => void
   'playback:command': (command: PlaybackCommand) => void
   /** Another connection took over this session (e.g. same player opened a new tab). */
   'session:replaced': () => void

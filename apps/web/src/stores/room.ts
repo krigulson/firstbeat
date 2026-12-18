@@ -16,6 +16,8 @@ import {
   type Ack,
   type AnswerInput,
   type CriterionId,
+  type ReactionEmoji,
+  type RoomReaction,
   type ClientToServerEvents,
   type ClockSample,
   type CustomTrackInput,
@@ -98,6 +100,15 @@ export const defaultSocketFactory: SocketFactory = (token) =>
     timeout: 10_000,
   }) as RoomSocket
 
+/** A reaction on screen; removed after REACTION_TTL_MS. */
+export interface ShownReaction extends RoomReaction {
+  key: string
+  receivedAt: number
+}
+const REACTION_TTL_MS = 3_200
+/** At most this many reactions fly at once (the oldest make room). */
+const REACTION_LIMIT = 24
+
 export const useRoomStore = defineStore('room', () => {
   const toasts = useToastStore()
 
@@ -130,6 +141,17 @@ export const useRoomStore = defineStore('room', () => {
   let eventSeq = 1
   const eventListeners = new Set<(e: GameEvent) => void>()
   const playbackListeners = new Set<(c: PlaybackCommand) => void>()
+
+  // ── emoji reactions (ephemeral, D-024) ──
+  const reactions = shallowRef<ShownReaction[]>([])
+  function pushReaction(r: RoomReaction): void {
+    const shown: ShownReaction = { ...r, key: `${r.id}-${reactionSeq++}`, receivedAt: Date.now() }
+    reactions.value = [...reactions.value.slice(-(REACTION_LIMIT - 1)), shown]
+    setTimeout(() => {
+      reactions.value = reactions.value.filter((x) => x.key !== shown.key)
+    }, REACTION_TTL_MS)
+  }
+  let reactionSeq = 0
 
   let socket: RoomSocket | null = null
   let socketFactory: SocketFactory = defaultSocketFactory
@@ -367,6 +389,7 @@ export const useRoomStore = defineStore('room', () => {
     s.on('state:private', (state) => void applyPrivate(state))
     s.on('state:spectator', (state) => applySpectator(state))
     s.on('game:event', (event) => pushEvent(event))
+    s.on('room:reaction', (reaction) => pushReaction(reaction))
     s.on('playback:command', (command) => {
       for (const fn of playbackListeners) fn(command)
     })
@@ -478,6 +501,7 @@ export const useRoomStore = defineStore('room', () => {
   const actions = {
     updateSettings: (patch: RoomSettingsPatch) => run('room:updateSettings', [patch]),
     updateLiveSettings: (patch: LiveSettingsPatch) => run('room:updateLiveSettings', [patch]),
+    react: (emoji: ReactionEmoji) => run('reaction:send', [{ emoji }], { silent: true }),
     voteAnswer: (voteId: string, accept: boolean) => run('answer:vote', [{ voteId, accept }]),
     disputeAnswer: (attemptId: string, criterion: CriterionId) => run('answer:dispute', [{ attemptId, criterion }]),
     updateProfile: (profile: PlayerProfileInput) => run('room:updateProfile', [profile]),
@@ -531,6 +555,7 @@ export const useRoomStore = defineStore('room', () => {
     clockSynced,
     clockSamples,
     events,
+    reactions,
     // derived
     phase,
     round,
@@ -551,6 +576,7 @@ export const useRoomStore = defineStore('room', () => {
     addClockSample,
     sampleClock,
     pushEvent,
+    pushReaction,
     onGameEvent,
     onPlaybackCommand,
     emitWithAck,

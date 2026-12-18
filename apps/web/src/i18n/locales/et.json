@@ -745,5 +745,10 @@
     "rejected": "Jäi valeks",
     "disputeAsk": "Kas mäng eksis?",
     "disputeButton": "{criterion}: „{text}“ oli õige!"
+  },
+  "reactions": {
+    "title": "Reaktsioonid",
+    "open": "Saada reaktsioon",
+    "send": "Saada {emoji}"
   }
 }

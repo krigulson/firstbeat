@@ -25,6 +25,7 @@ import TrackSelectionScreen from './TrackSelectionScreen.vue'
 import ValidationScreen from './ValidationScreen.vue'
 import WaitingForAnswerScreen from './WaitingForAnswerScreen.vue'
 import WaitingForDjScreen from './WaitingForDjScreen.vue'
+import ReactionLayer from '@/components/ReactionLayer.vue'
 
 const emit = defineEmits<{ leave: []; home: [] }>()
 
@@ -126,6 +127,7 @@ const showCategory = computed(() => screen.value !== 'roundComplete' && screen.v
     <HostMenuSheet v-model:open="menuOpen" @leave="emit('leave')" @change-controller="pickerOpen = true" />
     <LeaderboardSheet v-model:open="boardOpen" />
     <ControllerPickerSheet v-model:open="pickerOpen" />
+    <ReactionLayer size="phone" />
   </div>
 </template>
 

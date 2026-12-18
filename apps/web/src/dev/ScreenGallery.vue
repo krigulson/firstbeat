@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** DEV-ONLY: renders every game screen from fixture snapshots (no server needed). */
-import { computed, watch } from 'vue'
+import { computed, onBeforeUnmount, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { isAppLocale, setLocale } from '@/i18n'
 import { usePlaybackStore } from '@/stores/playback'
@@ -14,6 +14,7 @@ const room = useRoomStore()
 const playback = usePlaybackStore()
 
 const index = buildFixtures(Date.now())
+let reactionTimers: Array<ReturnType<typeof setTimeout>> = []
 const id = computed(() => (typeof route.query.s === 'string' ? route.query.s : null))
 const current = computed(() => (id.value ? (index.find((f) => f.id === id.value) ?? null) : null))
 
@@ -31,9 +32,27 @@ watch(
       lastReveal: fixture.lastReveal ?? null,
     })
     playback.loadFixture(fixture.manual ?? null, fixture.manualPrompt ?? null)
+    replayReactions(fixture.reactions ?? [])
   },
   { immediate: true },
 )
+
+// Reaction preview: replay the fixture's reactions in a loop.
+function replayReactions(list: NonNullable<ReturnType<typeof buildFixtures>[number]['reactions']>): void {
+  for (const timer of reactionTimers) clearTimeout(timer)
+  reactionTimers = []
+  if (list.length === 0) return
+  const round = () => {
+    list.forEach((r, i) => {
+      reactionTimers.push(setTimeout(() => room.pushReaction({ id: `demo${i}`, ...r }), i * 280))
+    })
+    reactionTimers.push(setTimeout(round, 2_600))
+  }
+  round()
+}
+onBeforeUnmount(() => {
+  for (const timer of reactionTimers) clearTimeout(timer)
+})
 </script>
 
 <template>

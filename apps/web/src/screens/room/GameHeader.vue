@@ -6,6 +6,7 @@ import CategoryPill from '@/design-system/components/CategoryPill.vue'
 import IconButton from '@/design-system/components/IconButton.vue'
 import RoundHeader from '@/design-system/components/RoundHeader.vue'
 import { useRoomStore } from '@/stores/room'
+import ReactionPicker from '@/components/ReactionPicker.vue'
 
 withDefaults(defineProps<{ showCategory?: boolean }>(), { showCategory: true })
 defineEmits<{ menu: []; leaderboard: [] }>()
@@ -22,6 +23,7 @@ const categories = computed(() => room.round?.categoryIds ?? room.publicState?.s
     <div class="fb-ghead__row">
       <IconButton icon="menu" :label="room.isHost ? t('host.controls') : t('common.menu')" @click="$emit('menu')" />
       <RoundHeader class="fb-ghead__round" :round="roundNumber" :total="total" />
+      <ReactionPicker v-if="!room.isSpectator" />
       <button type="button" class="fb-ghead__score" :aria-label="t('leaderboard.open')" @click="$emit('leaderboard')">
         <AppIcon name="trophy" :size="16" />
         <span v-if="room.me" class="fb-num">{{ t('common.pointsShort', { n: room.me.score }) }}</span>

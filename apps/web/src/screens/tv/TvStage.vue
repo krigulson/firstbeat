@@ -30,6 +30,7 @@ import ClipProgress from '../room/ClipProgress.vue'
 import FinalResultsScreen from '../room/FinalResultsScreen.vue'
 import RevealScreen from '../room/RevealScreen.vue'
 import SuspendedScreen from '../room/SuspendedScreen.vue'
+import ReactionLayer from '@/components/ReactionLayer.vue'
 
 defineEmits<{ exit: [] }>()
 
@@ -257,6 +258,7 @@ const playing = computed(() => round.value?.playback.status === 'playing')
         {{ t('tv.exit') }}
       </button>
     </div>
+    <ReactionLayer size="tv" />
   </div>
 </template>
 

@@ -241,3 +241,8 @@ Feedback from the first evening with friends, agreed with the owner item by item
   `fadeOut` ends it: Spotify lowers the volume in 5 steps over ~2 s, pauses and restores the volume
   (always, also when superseded); the demo synth ramps down. `playOn` is optional for server
   providers; without it the song stops at the reveal as before.
+- **Emoji reactions.** Players tap 😊 in the game header and spam one of eight fixed emoji
+  (`REACTION_EMOJIS`); they float up on every phone and on the TV (with the sender's name there).
+  They are ephemeral — not engine state, never stored — and carry no free text, so nothing can leak.
+  Server: `reaction:send` (players only, strict schema, 6 per 2 s per connection) → `room:reaction` to
+  the room. At most 24 fly at once; reduced motion fades them in place.
