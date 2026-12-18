@@ -32,6 +32,7 @@ import type {
   CategoryId,
   CriterionId,
   TrackFact,
+  AnswerOptions,
 } from '@firstbeat/shared'
 
 export type ParticipantRef = { kind: 'player'; id: string } | { kind: 'spectator'; id: string }
@@ -61,6 +62,8 @@ export type EngineCommand =
   // ── answer votes at TRACK_REVEAL (D-024) ──
   /** Server: a fact about this round's song for the reveal (Wikipedia, looked up after lock-in). */
   | { type: 'SET_TRACK_FACT'; roundNumber: number; fact: TrackFact }
+  /** Server: multiple-choice options for this round's text criteria (built after lock-in). */
+  | { type: 'SET_ANSWER_OPTIONS'; roundNumber: number; options: AnswerOptions }
   /** A player votes on another player's near-miss / disputed answer (may change their vote). */
   | { type: 'VOTE_ANSWER'; by: string; voteId: string; accept: boolean }
   /** The answering player says the game judged this criterion wrongly (once per criterion). */

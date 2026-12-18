@@ -25,6 +25,7 @@ import type {
   RoomSettings,
   Track,
   TrackFact,
+  AnswerOptions,
 } from '@firstbeat/shared'
 import type { PlaybackRequest } from './contract'
 
@@ -198,6 +199,8 @@ export interface RoundState {
   reveal: RevealInfo | null
   /** Fact for the reveal, set by the server after lock-in (hidden until TRACK_REVEAL). */
   fact: TrackFact | null
+  /** Multiple-choice options, set by the server after lock-in; shown only to an answering player. */
+  answerOptions: AnswerOptions | null
   /** RoundRecord already pushed to the game's history. */
   recorded: boolean
 }

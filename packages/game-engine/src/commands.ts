@@ -233,6 +233,16 @@ export function dispatch(ctx: Ctx, cmd: EngineCommand, now: number): DispatchOut
       if (round.reveal) round.reveal.fact = cmd.fact
       return
     }
+    case 'SET_ANSWER_OPTIONS': {
+      requirePhase(ctx, cmd.type)
+      const round = s.round
+      if (!round || round.number !== cmd.roundNumber || !round.track) fail('STALE', 'Round mismatch')
+      round.answerOptions = {
+        ...(cmd.options.title?.length ? { title: [...cmd.options.title] } : {}),
+        ...(cmd.options.artist?.length ? { artist: [...cmd.options.artist] } : {}),
+      }
+      return
+    }
     case 'VOTE_ANSWER':
       requirePlayer(s, cmd.by)
       requirePhase(ctx, cmd.type)

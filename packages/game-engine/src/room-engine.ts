@@ -299,6 +299,7 @@ function normalizeState(s: EngineState): void {
   round.autoTrackRequestId ??= null
   round.pendingAutoReply ??= null
   round.fact ??= null
+  round.answerOptions ??= null
   const playback = round.playback as unknown as Record<string, unknown> | undefined
   if (playback) playback.playingOn ??= false
   for (const attempt of (round.attempts ?? []) as Array<Partial<AttemptRecord>>) attempt.voteCandidates ??= []

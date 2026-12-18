@@ -107,6 +107,7 @@ describe('command phase table → INVALID_PHASE', () => {
       'UPDATE_LIVE_SETTINGS',
       'VOTE_ANSWER',
       'SET_TRACK_FACT',
+      'SET_ANSWER_OPTIONS',
       'DISPUTE_ANSWER',
       'SET_PLAYBACK_CONTROLLER',
       'PROVIDER_STATUS',

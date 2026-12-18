@@ -444,7 +444,15 @@
     "close": "Jäta vastamata",
     "skipConfirm": "Kas jätad vastamata?",
     "timeUp": "Aeg sai otsa!",
-    "onlyOffered": "Vasta sellele, mida tead — tühjad väljad jäetakse vahele."
+    "onlyOffered": "Vasta sellele, mida tead — tühjad väljad jäetakse vahele.",
+    "modeLabel": "Kuidas vastad?",
+    "modeType": "⌨️ Trüki",
+    "modeChoose": "👆 Vali variantidest",
+    "yearMinus10": "Aasta −10",
+    "yearMinus1": "Aasta −1",
+    "yearPlus1": "Aasta +1",
+    "yearPlus10": "Aasta +10",
+    "yearTapHint": "Vajuta nuppe, et aasta valida"
   },
   "validation": {
     "checking": "Kontrollin vastust…",

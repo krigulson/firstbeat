@@ -182,6 +182,39 @@ describe.skipIf(!ENGINE_READY)('Gameplay with the real engine', () => {
     expect(reveal.round!.reveal!.fact).toEqual(fact)
   })
 
+  it('the answering player alone gets six multiple-choice options for title and artist (D-024)', async () => {
+    const words = ['Amber', 'Breeze', 'Crimson', 'Dancer', 'Echo', 'Falcon', 'Garden', 'Harbor', 'Island', 'Jungle', 'Kingdom', 'Lantern']
+    const names = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Foxtrot', 'Golfer', 'Hotel', 'India', 'Juliet', 'Kilo', 'Lima', 'Mike']
+    const tracks = words.map((w, i) => makeTrack(i + 1, { title: `${w} Nights`, artists: [`${names[i]} Band`] }))
+    const providers = createFakeProviders({ catalog: createFakeCatalog(tracks) })
+    const h = await game({ playerCount: 3, deps: { providers }, settings: { stealingEnabled: false } })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const candidate = dj.priv.dj!.suggestions[0]!
+    expect(await dj.request('dj:selectTrack', { candidateId: candidate.id })).toEqual({ ok: true })
+    await h.host.waitForPhase('COUNTDOWN')
+    const track = tracks.find((t) => t.id === candidate.id)!
+    await toListening(h)
+    const [guesser, other] = nonDj(h, dj)
+    expect((await buzz(guesser!)).ok).toBe(true)
+    await h.host.waitForPhase('BUZZ_LOCKED')
+    h.clock.advance(h.timing.buzzLockedMs)
+    const priv = await guesser!.waitForPrivate((p) => !!p.answer?.options, 'options')
+    const options = priv.answer!.options!
+    expect(options.title).toHaveLength(6)
+    expect(options.title).toContain(track.title)
+    expect(options.artist).toHaveLength(6)
+    expect(options.artist).toContain(track.artists[0])
+    // Nobody else sees them.
+    expect(JSON.stringify(other!.priv)).not.toContain(track.title)
+    expect(JSON.stringify(other!.state)).not.toContain(track.title)
+    // Picking the right options scores like typing (same points, owner's choice).
+    const res = await guesser!.request('answer:submit', { attemptId: priv.answer!.attemptId, answer: { title: track.title, artist: track.artists[0]! } })
+    expect(res).toEqual({ ok: true })
+    const after = await afterResult(h)
+    expect(after.players.find((p) => p.id === guesser!.id)!.score).toBe(15)
+  })
+
   it('scores an incorrect answer with zero points and verdicts', async () => {
     const h = await game({ playerCount: 2, settings: { stealingEnabled: false } })
     await startGame(h)

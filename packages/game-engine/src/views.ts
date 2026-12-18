@@ -12,6 +12,7 @@ import {
   toTrackCandidate,
   type PendingReview,
   type PrivateAnswerState,
+  type CriterionId,
   type PrivateDjState,
   type PrivatePlayerState,
   type PublicAttemptResult,
@@ -222,7 +223,18 @@ function answerState(s: EngineState, round: RoundState, playerId: string, now: n
     criteria: [...attempt.criteria],
     deadline: deadline ?? now,
     submitted: attempt.submittedAt != null,
+    options: offeredOptions(round, attempt.criteria),
   }
+}
+
+/** Options only for the text criteria offered in this attempt. */
+function offeredOptions(round: RoundState, criteria: readonly CriterionId[]): PrivateAnswerState['options'] {
+  const all = round.answerOptions
+  if (!all) return null
+  const out: NonNullable<PrivateAnswerState['options']> = {}
+  if (criteria.includes('title') && all.title?.length) out.title = [...all.title]
+  if (criteria.includes('artist') && all.artist?.length) out.artist = [...all.artist]
+  return out.title || out.artist ? out : null
 }
 
 export function buildPrivateState(s: EngineState, playerId: string, now: number): PrivatePlayerState {

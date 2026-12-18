@@ -28,6 +28,7 @@ import type { ProviderRegistry } from '../providers/provider-registry'
 import type { SessionStore } from '../sessions/session-store'
 import { uniquePlayerName } from './names'
 import type { ParticipantConnection, RoomTransport } from './types'
+import { buildAnswerOptions } from './answer-options'
 
 export interface RoomRuntimeDeps {
   clock: Clock
@@ -92,6 +93,7 @@ export class RoomRuntime {
   private readonly connections = new Map<string, ParticipantConnection>()
   private reactionSeq = 0
   private factKey: string | null = null
+  private optionsKey: string | null = null
   private readonly coordinator: PlaybackCoordinator
   private readonly logger: Logger
   private timer: TimerHandle | null = null
@@ -326,6 +328,35 @@ export class RoomRuntime {
         if (fact && !this.closed) this.dispatch({ type: 'SET_TRACK_FACT', roundNumber, fact })
       })
       .catch((err: unknown) => this.logger.debug({ err }, 'fact lookup failed'))
+  }
+
+  /**
+   * Multiple-choice options for this round (D-024): the same artist's other songs and songs of the
+   * room's kind of music as wrong options. Built once per round while the song is being prepared; the
+   * engine shows them only to an answering player.
+   */
+  private buildOptions(roundNumber: number, track: Track): void {
+    const key = `${this.engine.getPublicState(this.now()).gameNumber}:${roundNumber}:${track.id}`
+    if (this.optionsKey === key) return
+    this.optionsKey = key
+    const settings = this.engine.getPublicState(this.now()).settings
+    const source = settings.catalogSource
+    const exclude = [track.id]
+    const safe = <T>(p: Promise<T[]>) => p.catch((err: unknown) => (this.logger.debug({ err }, 'answer option lookup failed'), [] as T[]))
+    void (async () => {
+      const [sameArtist, playlist, similar] = await Promise.all([
+        safe(this.deps.catalog.byArtist({ roomId: this.roomId, source, artist: track.artists[0] ?? '', excludeTrackIds: exclude, limit: 10 })),
+        safe(this.playlistSongs(exclude).then((songs) => songs ?? [])),
+        safe(this.deps.catalog.suggest({ roomId: this.roomId, source, categoryIds: settings.categoryIds, excludeTrackIds: exclude, limit: 20 })),
+      ])
+      let pool = [...playlist.slice(0, 20), ...similar]
+      if (pool.length < 12 && source !== 'builtin') {
+        pool = [...pool, ...(await safe(this.deps.catalog.suggest({ roomId: this.roomId, source: 'builtin', categoryIds: settings.categoryIds, excludeTrackIds: exclude, limit: 20 })))]
+      }
+      if (this.closed) return
+      const options = buildAnswerOptions(track, { sameArtist, similar: pool })
+      if (options.title || options.artist) this.dispatch({ type: 'SET_ANSWER_OPTIONS', roundNumber, options })
+    })().catch((err: unknown) => this.logger.warn({ err }, 'answer options failed'))
   }
 
   /** Broadcasts a player's emoji reaction to the room (ephemeral; not engine state). */
@@ -678,7 +709,10 @@ export class RoomRuntime {
         this.deps.transport.emit('game:event', effect.event)
         return
       case 'PLAYBACK':
-        if (effect.request.action === 'prepare') this.lookupFact(effect.request.roundNumber, effect.request.track)
+        if (effect.request.action === 'prepare') {
+          this.lookupFact(effect.request.roundNumber, effect.request.track)
+          this.buildOptions(effect.request.roundNumber, effect.request.track)
+        }
         this.coordinator.handle(effect.target, effect.request)
         return
       case 'REQUEST_SUGGESTIONS':

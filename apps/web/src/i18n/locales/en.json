@@ -444,7 +444,15 @@
     "close": "Skip answering",
     "skipConfirm": "Skip without answering?",
     "timeUp": "Time's up!",
-    "onlyOffered": "Answer what you know — empty fields are skipped."
+    "onlyOffered": "Answer what you know — empty fields are skipped.",
+    "modeLabel": "How do you answer?",
+    "modeType": "⌨️ Type",
+    "modeChoose": "👆 Pick from options",
+    "yearMinus10": "Year −10",
+    "yearMinus1": "Year −1",
+    "yearPlus1": "Year +1",
+    "yearPlus10": "Year +10",
+    "yearTapHint": "Tap the buttons to pick a year"
   },
   "validation": {
     "checking": "Checking the answer…",

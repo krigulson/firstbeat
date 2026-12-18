@@ -292,12 +292,24 @@ export interface PrivateDjState {
   reviews: PendingReview[]
 }
 
+/** Multiple-choice options for the text criteria (one is right), shuffled by the server (D-024). */
+export interface AnswerOptions {
+  title?: string[]
+  artist?: string[]
+}
+
 export interface PrivateAnswerState {
   attemptId: string
   /** Criteria this player may answer in this attempt. */
   criteria: CriterionId[]
   deadline: number
   submitted: boolean
+  /**
+   * Choices for the offered text criteria while this player answers (D-024 — the answering player's
+   * own attempt is the one place the right answer is shown, hidden among five others). Null when the
+   * server found none; the player can always type.
+   */
+  options: AnswerOptions | null
 }
 
 export interface PrivatePlayerState {

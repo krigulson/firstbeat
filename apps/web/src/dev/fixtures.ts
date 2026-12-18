@@ -303,6 +303,10 @@ export function buildFixtures(now: number): Fixture[] {
   )
 
   // ── Answering ──
+  const answerOptions = {
+    title: ['Whenever, Wherever', "Hips Don't Lie", 'Crazy in Love', 'Waka Waka', 'Toxic', 'La Tortura'],
+    artist: ['Jennifer Lopez', 'Beyoncé', 'Shakira', 'Rihanna', 'Pitbull', 'Ricky Martin'],
+  }
   const answerRound: Partial<PublicRound> = { ...lockedRound, activeBuzz: { playerId: 'p2', acceptedAt: now, reactionMs: 1210 }, answeringPlayerId: 'p2' }
   phone(
     'answering',
@@ -313,7 +317,7 @@ export function buildFixtures(now: number): Fixture[] {
       meId: 'p2',
       deadlineIn: 12_000,
       round: answerRound,
-      priv: { answer: { attemptId: 'a1', criteria: ['title', 'artist', 'year'], deadline: now + 12_000, submitted: false } },
+      priv: { answer: { attemptId: 'a1', criteria: ['title', 'artist', 'year'], deadline: now + 12_000, submitted: false, options: answerOptions } },
     }),
   )
   phone('wait-answer', 'Waiting for answer — others', build({ now, phase: 'ANSWERING', meId: 'p5', deadlineIn: 11_000, round: answerRound }))

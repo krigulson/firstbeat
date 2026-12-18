@@ -268,3 +268,14 @@ Feedback from the first evening with friends, agreed with the owner item by item
   from the year ("See lugu ilmus 1975 — 51 aastat tagasi"). `FACTS_ENABLED` (off in tests and E2E).
   Live-checked: Mere lapsed, Bohemian Rhapsody, Kaelakee hääl (et), Rocket Man (en). The TV reveal
   is now two columns (song + fact | votes, points, next DJ).
+- **Multiple-choice answers.** After lock-in the server builds six options per text criterion
+  (`apps/server/src/rooms/answer-options.ts`): wrong titles first from the same artist's other songs,
+  then from songs of the room's categories / playlists (built-in catalog as filler); wrong artists from
+  the same pool. Every wrong option is checked with the answer engine (never right or close, never
+  near another option); version info is stripped so the right one does not stand out; fewer than three
+  wrong options → none (players type). The engine stores them (`SET_ANSWER_OPTIONS`) and sends them
+  only in the answering player's own `answer.options` — the one deliberate exception to "no hidden
+  track data before the reveal": that player sees the right answer among five others while it is
+  their turn. The owner chose the SAME points as typing, so typing vs choosing is a per-device
+  preference ("⌨️ Trüki / 👆 Vali variantidest", remembered). The year gets a −10/−1/+1/+10 stepper
+  starting in the middle of the room's decade (public info) or 2000.

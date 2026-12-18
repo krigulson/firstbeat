@@ -48,6 +48,20 @@ export class CatalogService {
     return dedupe(tracks.filter((t) => !exclude.has(t.id)))
   }
 
+  /**
+   * Other songs by an artist (wrong options for multiple choice, D-024). Not added to any DJ's
+   * selectable results.
+   */
+  async byArtist(params: { roomId: string; source: CatalogSource; artist: string; excludeTrackIds: string[]; limit?: number }): Promise<Track[]> {
+    const artist = params.artist.trim()
+    if (!artist) return []
+    const catalog = this.providers.catalogFor(params.roomId, params.source)
+    const exclude = new Set(params.excludeTrackIds)
+    const wanted = artistKey(artist)
+    const tracks = await catalog.search({ query: artist, categoryIds: [], excludeTrackIds: [...exclude], limit: params.limit ?? SEARCH_RESULT_LIMIT })
+    return dedupe(tracks.filter((t) => !exclude.has(t.id) && t.artists.some((a) => artistKey(a) === wanted)))
+  }
+
   async search(params: {
     roomId: string
     roundNumber: number
@@ -145,4 +159,13 @@ function dedupe(tracks: Track[]): Track[] {
     out.push(t)
   }
   return out
+}
+
+function artistKey(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/^the\s+/, '')
+    .replace(/[^\p{L}\p{N}]+/gu, '')
 }

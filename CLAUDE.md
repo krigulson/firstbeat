@@ -23,6 +23,8 @@ The approved visual reference is `design/ui-ux-concept.png`.
   session token only. Validate every payload with the zod schemas in `packages/shared/src/schemas.ts`.
 - Never put hidden track data (title, artist, year, ids, artwork, suggestions, search results, answer text)
   into `PublicRoomState`, public events, or any payload a guessing player receives before TRACK_REVEAL.
+  One owner-approved exception (D-024): the answering player's own multiple-choice options
+  (`answer.options`) during their attempt.
 - The game engine is pure: no `Date.now()`, no `Math.random()`, no I/O. Inject `now`, `rng`, `newId`.
 - No Spotify-specific code outside `packages/provider-spotify` (and the server's provider registry).
   Spotify gameplay is off by default; only `SPOTIFY_GAMEPLAY_ENABLED=true` turns it on. Never enable it

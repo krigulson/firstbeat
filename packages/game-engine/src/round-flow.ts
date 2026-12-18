@@ -182,6 +182,7 @@ export function newRound(s: EngineState, number: number, dj: { id: string; seat:
     wrongCriteria: {},
     reveal: null,
     fact: null,
+    answerOptions: null,
     recorded: false,
   }
 }
