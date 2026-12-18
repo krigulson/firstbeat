@@ -65,6 +65,11 @@ test('TV mode: lobby invite, leaderboard/round/category, never hidden info befor
     .getByRole('button', { name: new RegExp(escapeRegExp(t('audio.enableTitle'))) })
     .click()
   await expect(tv.page.getByText(t('tv.soundDevice'))).toBeVisible()
+  // That tap also unlocked the background music: it plays in the lobby (D-024) …
+  await expect(tv.page.getByTestId('tv-bgm')).toHaveAttribute('data-playing', 'true')
+  const music = await tv.page.request.get(`${pageOrigin}/music/synth-pop-4-on-the-floor.mp3`, { headers: { range: 'bytes=0-1023' } })
+  expect(music.status()).toBe(206)
+  expect(music.headers()['content-type']).toContain('audio/mpeg')
 
   // ── Round 1: DJ selection on the TV ──
   await startGame(host, players)
@@ -90,6 +95,8 @@ test('TV mode: lobby invite, leaderboard/round/category, never hidden info befor
   const secrets = [track.title, ...(track.artist.length >= 5 ? [track.artist] : [])]
   await expectTvHides(tv, secrets, 'track lock-in')
   await expectTvPhase(tv, 'LISTENING')
+  // … and fades out before the clip.
+  await expect(tv.page.getByTestId('tv-bgm')).toHaveAttribute('data-playing', 'false')
   await expect(tv.page.getByText(t('game.listen'))).toBeVisible()
   await expectTvHides(tv, secrets, 'listening')
 

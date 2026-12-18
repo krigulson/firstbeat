@@ -251,3 +251,10 @@ Feedback from the first evening with friends, agreed with the owner item by item
   fanfare. On by default on the TV screen, off on phones (one device is enough; the menu has "Heliefektid
   selles telefonis" for rooms without a TV); remembered per device kind. Browsers need a gesture before
   audio: the first tap/click unlocks it, and the TV corner shows "Luba heliefektid" until then.
+- **Background music.** The TV screen plays license-free music between songs (lobby, DJ selection,
+  preparing the song, final results), fades it out at the countdown and continues the same track
+  later. Corner button: quiet / medium (default) / loud / off; phones have it off by default (menu
+  toggle). For now two CC0 tracks by Mesostic from Wikimedia Commons (the owner found the first
+  candidates too electronic and will swap them later — see `apps/web/public/music/CREDITS.md`; the
+  list lives in `src/lib/background-music.ts`). Files are 128 kbps MP3 (loudness-normalised), not in
+  the PWA precache, served with range requests.

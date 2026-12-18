@@ -757,5 +757,14 @@
     "tvOn": "Sound effects: on",
     "tvOff": "Sound effects: off",
     "tvUnlock": "Enable sound effects"
+  },
+  "bgm": {
+    "level0": "Background music: off",
+    "level1": "Background music: quiet",
+    "level2": "Background music: medium",
+    "level3": "Background music: loud",
+    "unlock": "Enable background music",
+    "phoneToggle": "Background music on this phone",
+    "phoneHint": "Plays between rounds. On by default on the TV."
   }
 }

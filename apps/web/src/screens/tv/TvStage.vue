@@ -32,6 +32,7 @@ import RevealScreen from '../room/RevealScreen.vue'
 import SuspendedScreen from '../room/SuspendedScreen.vue'
 import ReactionLayer from '@/components/ReactionLayer.vue'
 import { useSfxStore } from '@/stores/sfx'
+import { useBgmStore } from '@/stores/bgm'
 
 defineEmits<{ exit: [] }>()
 
@@ -47,6 +48,7 @@ void serverInfo.load()
 const url = computed(() => joinUrl(state.value.code, serverInfo.shareOrigin))
 const fullscreen = useFullscreen()
 const sfx = useSfxStore()
+const bgm = useBgmStore()
 const effects = ref<EffectsLevel>(currentEffects())
 function toggleEffects(): void {
   effects.value = effects.value === 'lite' ? 'full' : 'lite'
@@ -256,6 +258,17 @@ const playing = computed(() => round.value?.playback.status === 'playing')
       >
         <AppIcon :name="sfx.enabled ? 'volume' : 'volume-x'" :size="16" />
         {{ sfx.enabled ? (sfx.needsUnlock ? t('sfx.tvUnlock') : t('sfx.tvOn')) : t('sfx.tvOff') }}
+      </button>
+      <button
+        type="button"
+        class="fb-tv__exit"
+        :class="{ 'fb-tv__exit--attention': bgm.needsUnlock }"
+        data-testid="tv-bgm"
+        :data-playing="bgm.playing ? 'true' : 'false'"
+        @click="bgm.needsUnlock ? bgm.start() : bgm.cycleLevel()"
+      >
+        <AppIcon :name="bgm.level === 0 ? 'volume-x' : 'music'" :size="16" />
+        {{ bgm.needsUnlock ? t('bgm.unlock') : t(`bgm.level${bgm.level}`) }}
       </button>
       <button type="button" class="fb-tv__exit" data-testid="tv-effects" @click="toggleEffects">
         <AppIcon name="sparkles" :size="16" />

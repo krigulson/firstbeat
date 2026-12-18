@@ -8,6 +8,7 @@ import BottomSheet from '@/design-system/components/BottomSheet.vue'
 import SettingsRow from '@/design-system/components/SettingsRow.vue'
 import AppToggle from '@/design-system/components/AppToggle.vue'
 import { useSfxStore } from '@/stores/sfx'
+import { useBgmStore } from '@/stores/bgm'
 import { useConfirm } from '@/composables/useConfirm'
 import { useRoomStore } from '@/stores/room'
 
@@ -16,6 +17,7 @@ const emit = defineEmits<{ leave: []; changeController: [] }>()
 
 const room = useRoomStore()
 const sfx = useSfxStore()
+const bgm = useBgmStore()
 const { t } = useI18n()
 const { confirm } = useConfirm()
 
@@ -140,6 +142,14 @@ async function end(): Promise<void> {
           </SettingsRow>
         </section>
       </template>
+      <SettingsRow icon="music" :label="t('bgm.phoneToggle')" :hint="t('bgm.phoneHint')">
+        <AppToggle
+          :model-value="bgm.level > 0"
+          :label="t('bgm.phoneToggle')"
+          hide-label
+          @update:model-value="(v: boolean) => bgm.setLevel(v ? 2 : 0)"
+        />
+      </SettingsRow>
       <SettingsRow icon="volume" :label="t('sfx.phoneToggle')" :hint="t('sfx.phoneHint')">
         <AppToggle :model-value="sfx.enabled" :label="t('sfx.phoneToggle')" hide-label @update:model-value="(v: boolean) => sfx.setEnabled(v)" />
       </SettingsRow>

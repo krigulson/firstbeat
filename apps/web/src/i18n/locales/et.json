@@ -757,5 +757,14 @@
     "tvOn": "Heliefektid: sees",
     "tvOff": "Heliefektid: väljas",
     "tvUnlock": "Luba heliefektid"
+  },
+  "bgm": {
+    "level0": "Taustamuusika: väljas",
+    "level1": "Taustamuusika: vaikne",
+    "level2": "Taustamuusika: keskmine",
+    "level3": "Taustamuusika: vali",
+    "unlock": "Luba taustamuusika",
+    "phoneToggle": "Taustamuusika selles telefonis",
+    "phoneHint": "Mängib voorude vahel. Teleris on see vaikimisi sees."
   }
 }

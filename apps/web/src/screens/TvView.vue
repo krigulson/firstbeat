@@ -8,6 +8,7 @@ import FbWordmark from '@/design-system/components/FbWordmark.vue'
 import TextField from '@/design-system/components/TextField.vue'
 import { useGameEffects } from '@/composables/useGameEffects'
 import { useGameSounds } from '@/composables/useGameSounds'
+import { useBackgroundMusic } from '@/composables/useBackgroundMusic'
 import { toAppError } from '@/i18n/errors'
 import { api } from '@/lib/api'
 import { isValidRoomCode, normalizeRoomCode } from '@/lib/format'
@@ -25,6 +26,7 @@ const sessions = useSessionsStore()
 const { t } = useI18n()
 useGameEffects({ haptics: false })
 useGameSounds('tv')
+useBackgroundMusic('tv')
 
 const code = ref(normalizeRoomCode(String(route.params.code ?? '')))
 const busy = ref(false)

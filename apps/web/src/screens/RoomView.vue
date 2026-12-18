@@ -7,6 +7,7 @@ import FbLogo from '@/design-system/components/FbLogo.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useGameEffects } from '@/composables/useGameEffects'
 import { useGameSounds } from '@/composables/useGameSounds'
+import { useBackgroundMusic } from '@/composables/useBackgroundMusic'
 import { normalizeRoomCode } from '@/lib/format'
 import { usePlaybackStore } from '@/stores/playback'
 import { useRoomStore } from '@/stores/room'
@@ -23,6 +24,7 @@ const { t } = useI18n()
 const { confirm } = useConfirm()
 useGameEffects()
 useGameSounds('phone')
+useBackgroundMusic('phone')
 
 const code = computed(() => normalizeRoomCode(String(route.params.code ?? '')))
 /** Set once the user confirmed leaving, so the route guard doesn't ask twice. */
