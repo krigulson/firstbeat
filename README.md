@@ -73,8 +73,8 @@ clock.
 **4. ⚡ Buzz!** The first press to reach the server wins, the clip pauses, and the whole room sees who
 it was.
 
-**5. ✍️ Name it.** Title, artist, year: answer what you know. Small typos are forgiven, and close calls
-go to the DJ or to a player vote.
+**5. ✍️ Name it.** Title, artist, year: answer what you know. Type it, pick from six options, or say it
+out loud. Small typos are forgiven, and close calls go to the DJ or to a player vote.
 
 **6. 🦹 Steal.** Any points still open go back on the buzzer for everyone else.
 
@@ -103,6 +103,8 @@ longest streak and best accuracy. Then **Play again**.
 - **4 DJ rotation rules:** Winner Takes DJ, First Correct, Round Robin, Random.
 - **Scoring:** 10 / 5 / 5 points for title / artist / year by default, each adjustable or switched
   off. Optional speed bonus, wrong-answer penalty and year tolerance (±0–5).
+- **Three ways to answer:** type it, pick from six options per title and artist (plus a year stepper)
+  for the same points, or switch the room to *say it out loud*, where the others vote at the reveal.
 - **Stealing:** unanswered parts reopen the buzzer for the others.
 - **Fair answer checking:** accents, "The …", featured artists, aliases and typos are handled
   (1 typo allowed from 5 letters, 2 from 10, 3 from 16).
@@ -129,11 +131,11 @@ longest streak and best accuracy. Then **Play again**.
 - Confetti, podium, score count-ups. All motion respects *reduced motion*.
 
 ### 📱 Made for phones
-- **Join in seconds** by QR code, link or a 5-letter room code. Up to 16 players per room.
+- **Join in seconds** by QR code, link or a 5-character room code. Up to 16 players per room.
 - **Sticky sessions:** reload or close the tab, come back, and you're in your seat with your points.
 - **Host migration** if the host's phone dies.
 - **Installable PWA**, one-handed layout, 44 px touch targets.
-- **Estonian 🇪🇪 (default) and English 🇬🇧.**
+- **Estonian (default) and English.**
 
 </td>
 </tr>
@@ -191,8 +193,8 @@ flowchart LR
   TV["📺 TV<br/>TV mode, fullscreen"]
   SB["🔊 Speaker / soundbar"]
   Ph["📱 Phones<br/>same Wi-Fi"]
-  Ph -- "http://LAN-IP:3001" --> Mac
-  Mac -- "AirPlay · HDMI · Chromecast" --> TV
+  Ph -->|"http://LAN-IP:3001"| Mac
+  Mac -->|"AirPlay · HDMI · Chromecast"| TV
   TV --> SB
 ```
 
@@ -265,6 +267,7 @@ the playing song, so keep that screen away from the players.
 | Wrong-answer penalty | off | 0–20 |
 | Speed bonus | off | up to 20 |
 | DJ rotation | Winner Takes DJ | Winner Takes DJ · First Correct · Round Robin · Random |
+| Answer style | Type (or pick from options) | Type · Say it out loud |
 | Answer validation | DJ reviews close answers | Automatic · DJ review |
 | Year tolerance | ±0 | ±0–5 |
 | Random clip start | on | |
@@ -297,8 +300,8 @@ flowchart LR
     MB["MusicBrainz<br/>original years"]
     W["Wikipedia<br/>did-you-know facts"]
   end
-  P -- "intents" --> G
-  T -- "spectate" --> G
+  P -->|"intents"| G
+  T -->|"spectate"| G
   G --> R --> E
   R --> PB
   R --> DB
@@ -306,8 +309,8 @@ flowchart LR
   PB --> S
   R --> MB
   R --> W
-  G -. "state:public + state:private" .-> P
-  G -. "state:public" .-> T
+  G -.->|"public + private state"| P
+  G -.->|"public state"| T
 ```
 
 <details>
@@ -360,16 +363,16 @@ sequenceDiagram
   participant S as Server
   participant E as Engine
   participant T as 📺 TV
-  Note over S,E: LISTENING: buzzer window open
+  Note over S,E: LISTENING · buzzer window open
   L->>S: buzz (window id)
   M->>S: buzz (window id)
   S->>E: BUZZ by Liis
   E-->>S: accepted, winner = Liis
   S->>E: BUZZ by Martin
-  E-->>S: refused: BUZZER_LOCKED (winner Liis)
-  S-->>L: ack: you buzzed first!
-  S-->>M: ack: Liis was faster
-  S-->>T: state:public · "Liis buzzed!"
+  E-->>S: refused · BUZZER_LOCKED (winner Liis)
+  S-->>L: ack · you buzzed first!
+  S-->>M: ack · Liis was faster
+  S-->>T: public state · Liis buzzed!
   Note over L: Liis answers title / artist / year
 ```
 
