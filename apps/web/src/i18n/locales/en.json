@@ -750,5 +750,12 @@
     "title": "Reactions",
     "open": "Send a reaction",
     "send": "Send {emoji}"
+  },
+  "sfx": {
+    "phoneToggle": "Sound effects on this phone",
+    "phoneHint": "They are on by default on the TV. Switch on when there is no TV.",
+    "tvOn": "Sound effects: on",
+    "tvOff": "Sound effects: off",
+    "tvUnlock": "Enable sound effects"
   }
 }

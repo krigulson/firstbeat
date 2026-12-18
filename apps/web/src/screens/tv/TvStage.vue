@@ -31,6 +31,7 @@ import FinalResultsScreen from '../room/FinalResultsScreen.vue'
 import RevealScreen from '../room/RevealScreen.vue'
 import SuspendedScreen from '../room/SuspendedScreen.vue'
 import ReactionLayer from '@/components/ReactionLayer.vue'
+import { useSfxStore } from '@/stores/sfx'
 
 defineEmits<{ exit: [] }>()
 
@@ -45,6 +46,7 @@ const serverInfo = useServerInfoStore()
 void serverInfo.load()
 const url = computed(() => joinUrl(state.value.code, serverInfo.shareOrigin))
 const fullscreen = useFullscreen()
+const sfx = useSfxStore()
 const effects = ref<EffectsLevel>(currentEffects())
 function toggleEffects(): void {
   effects.value = effects.value === 'lite' ? 'full' : 'lite'
@@ -245,6 +247,16 @@ const playing = computed(() => round.value?.playback.status === 'playing')
 
     <EqualizerBars class="fb-tv__eq" :count="64" :active="playing" />
     <div class="fb-tv__corner">
+      <button
+        type="button"
+        class="fb-tv__exit"
+        :class="{ 'fb-tv__exit--attention': sfx.enabled && sfx.needsUnlock }"
+        data-testid="tv-sfx"
+        @click="sfx.enabled && sfx.needsUnlock ? sfx.unlock() : sfx.setEnabled(!sfx.enabled)"
+      >
+        <AppIcon :name="sfx.enabled ? 'volume' : 'volume-x'" :size="16" />
+        {{ sfx.enabled ? (sfx.needsUnlock ? t('sfx.tvUnlock') : t('sfx.tvOn')) : t('sfx.tvOff') }}
+      </button>
       <button type="button" class="fb-tv__exit" data-testid="tv-effects" @click="toggleEffects">
         <AppIcon name="sparkles" :size="16" />
         {{ effects === 'lite' ? t('tv.effectsLite') : t('tv.effectsFull') }}
@@ -509,6 +521,11 @@ const playing = computed(() => round.value?.playback.status === 'playing')
   color: var(--fb-text-faint);
   font-size: 0.8rem;
   opacity: 0.6;
+}
+.fb-tv__exit--attention {
+  color: var(--fb-gold);
+  opacity: 1;
+  border: 1px solid rgba(255, 200, 80, 0.5);
 }
 .fb-tv__exit:hover,
 .fb-tv__exit:focus-visible {

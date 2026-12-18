@@ -6,6 +6,7 @@ import AppIcon from '@/design-system/components/AppIcon.vue'
 import FbLogo from '@/design-system/components/FbLogo.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useGameEffects } from '@/composables/useGameEffects'
+import { useGameSounds } from '@/composables/useGameSounds'
 import { normalizeRoomCode } from '@/lib/format'
 import { usePlaybackStore } from '@/stores/playback'
 import { useRoomStore } from '@/stores/room'
@@ -21,6 +22,7 @@ const sessions = useSessionsStore()
 const { t } = useI18n()
 const { confirm } = useConfirm()
 useGameEffects()
+useGameSounds('phone')
 
 const code = computed(() => normalizeRoomCode(String(route.params.code ?? '')))
 /** Set once the user confirmed leaving, so the route guard doesn't ask twice. */

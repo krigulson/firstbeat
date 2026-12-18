@@ -750,5 +750,12 @@
     "title": "Reaktsioonid",
     "open": "Saada reaktsioon",
     "send": "Saada {emoji}"
+  },
+  "sfx": {
+    "phoneToggle": "Heliefektid selles telefonis",
+    "phoneHint": "Teleris on need vaikimisi sees. Lülita sisse, kui telerit pole.",
+    "tvOn": "Heliefektid: sees",
+    "tvOff": "Heliefektid: väljas",
+    "tvUnlock": "Luba heliefektid"
   }
 }

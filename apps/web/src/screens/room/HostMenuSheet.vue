@@ -6,6 +6,8 @@ import AppButton from '@/design-system/components/AppButton.vue'
 import AppStepper from '@/design-system/components/AppStepper.vue'
 import BottomSheet from '@/design-system/components/BottomSheet.vue'
 import SettingsRow from '@/design-system/components/SettingsRow.vue'
+import AppToggle from '@/design-system/components/AppToggle.vue'
+import { useSfxStore } from '@/stores/sfx'
 import { useConfirm } from '@/composables/useConfirm'
 import { useRoomStore } from '@/stores/room'
 
@@ -13,6 +15,7 @@ const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ leave: []; changeController: [] }>()
 
 const room = useRoomStore()
+const sfx = useSfxStore()
 const { t } = useI18n()
 const { confirm } = useConfirm()
 
@@ -137,6 +140,9 @@ async function end(): Promise<void> {
           </SettingsRow>
         </section>
       </template>
+      <SettingsRow icon="volume" :label="t('sfx.phoneToggle')" :hint="t('sfx.phoneHint')">
+        <AppToggle :model-value="sfx.enabled" :label="t('sfx.phoneToggle')" hide-label @update:model-value="(v: boolean) => sfx.setEnabled(v)" />
+      </SettingsRow>
       <AppButton
         variant="ghost"
         block

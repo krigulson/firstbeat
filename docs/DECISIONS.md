@@ -246,3 +246,8 @@ Feedback from the first evening with friends, agreed with the owner item by item
   They are ephemeral — not engine state, never stored — and carry no free text, so nothing can leak.
   Server: `reaction:send` (players only, strict schema, 6 per 2 s per connection) → `room:reaction` to
   the room. At most 24 fly at once; reduced motion fades them in place.
+- **Sound effects.** Synthesized with Web Audio (no audio files, nothing to license): countdown ticks
+  and "go", buzz, right / wrong answer, steal, reveal whoosh, song locked, new DJ, vote result, final
+  fanfare. On by default on the TV screen, off on phones (one device is enough; the menu has "Heliefektid
+  selles telefonis" for rooms without a TV); remembered per device kind. Browsers need a gesture before
+  audio: the first tap/click unlocks it, and the TV corner shows "Luba heliefektid" until then.
