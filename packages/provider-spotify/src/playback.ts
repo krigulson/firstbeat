@@ -36,7 +36,10 @@ import type { ResolvedSpotifyTrack, SpotifyResolveCache } from './resolve'
 import { defaultSleep, isRecord } from './util'
 
 /** How far the device's position may be from the clip position before FIRSTBEAT seeks. */
-export const SEEK_TOLERANCE_MS = 3_000
+export /** Fade-out of a played-on song: 5 volume steps, 400 ms apart (D-024). */
+const FADE_STEPS = 5
+const FADE_STEP_MS = 400
+const SEEK_TOLERANCE_MS = 3_000
 
 export const SPOTIFY_PLAYBACK_CAPABILITIES: Readonly<PlaybackCapabilities> = Object.freeze({
   mode: 'spotify',
@@ -72,7 +75,7 @@ export type SpotifyPlaybackErrorCode =
 
 /** Details of a failed Spotify call for the server log. Never contains tokens. */
 export interface SpotifyCallFailure {
-  operation: 'prepare' | 'play' | 'pause' | 'stop' | 'availability' | 'device_lookup'
+  operation: 'prepare' | 'play' | 'play_on' | 'pause' | 'stop' | 'availability' | 'device_lookup'
   errorCode: SpotifyPlaybackErrorCode
   /** HTTP status (0 = network failure), or null for non-HTTP errors. */
   status: number | null
@@ -407,6 +410,35 @@ function createSession(
     }
   }
 
+  /**
+   * Lowers the device volume in steps (~2 s) while our song plays, pauses, then restores the volume —
+   * always, even if superseded meanwhile, so the speaker is never left quiet. Best effort.
+   */
+  async function fadeOutThenPause(gen: number): Promise<void> {
+    const target = prepared
+    if (!started || !target || !api) return
+    const client = api
+    const device = (await listDevices(client).catch(() => [])).find((d) => d.id === target.deviceId)
+    if (!device?.supportsVolume || device.volumePercent == null || device.volumePercent === 0) return
+    const original = device.volumePercent
+    const setVolume = (percent: number) =>
+      client.request('PUT', '/me/player/volume', {
+        query: { volume_percent: Math.round(percent), device_id: target.deviceId },
+      })
+    try {
+      for (let step = FADE_STEPS - 1; step >= 1; step--) {
+        if (disposed || gen !== generation) return
+        await setVolume((original * step) / FADE_STEPS)
+        await sleep(FADE_STEP_MS)
+      }
+      await client.request('PUT', '/me/player/pause', { query: { device_id: target.deviceId } }).catch(() => undefined)
+    } catch (err) {
+      deps.onError?.(describeFailure('stop', err))
+    } finally {
+      await setVolume(original).catch(() => setVolume(original).catch(() => undefined))
+    }
+  }
+
   async function pauseCommand(
     commandId: string,
     roundNumber: number,
@@ -606,10 +638,39 @@ function createSession(
       )
     },
 
-    stop(commandId: string, roundNumber: number): Promise<void> {
-      return enqueue('stop', commandId, roundNumber, (gen) =>
-        pauseCommand(commandId, roundNumber, gen, 'stopped'),
-      )
+    stop(commandId: string, roundNumber: number, options?: { fadeOut?: boolean }): Promise<void> {
+      return enqueue('stop', commandId, roundNumber, async (gen) => {
+        if (options?.fadeOut) await fadeOutThenPause(gen)
+        await pauseCommand(commandId, roundNumber, gen, 'stopped')
+      })
+    },
+
+    playOn(commandId: string, roundNumber: number, atServerTime: number, fromClipMs: number): Promise<void> {
+      return enqueue('play_on', commandId, roundNumber, async (gen) => {
+        const target = prepared
+        if (!target || target.roundNumber !== roundNumber) return // nothing of this round to continue
+        const client = requireApi()
+        const state = await playerState(client)
+        if (disposed || gen !== generation) return
+        if (state?.isPlaying && state.itemUri === target.uri) {
+          report({ commandId, roundNumber, status: 'playing' })
+          return
+        }
+        const wait = atServerTime - now()
+        if (wait > 0) await sleep(wait)
+        if (disposed || gen !== generation) return
+        if (state && !state.isPlaying && state.itemUri === target.uri) {
+          // Paused on our song (buzz / clip pause): just continue from there.
+          await client.request('PUT', '/me/player/play', { query: { device_id: target.deviceId } })
+        } else {
+          await client.request('PUT', '/me/player/play', {
+            query: { device_id: target.deviceId },
+            body: { uris: [target.uri], position_ms: target.clipStartMs + Math.max(0, Math.round(fromClipMs)) },
+          })
+        }
+        started = true
+        report({ commandId, roundNumber, status: 'playing' })
+      })
     },
 
     async dispose(): Promise<void> {

@@ -100,6 +100,14 @@ describe.skipIf(!ENGINE_READY)('Gameplay with the real engine', () => {
     expect(next.round!.reveal!.track.title).toBe(track.title)
     expect(next.round!.reveal!.endReason).toBe('all_resolved')
     expect(next.players.find((p) => p.id === guesser!.id)!.score).toBe(15)
+    // The demo device (host) keeps the song playing during the reveal and fades it out after (D-024).
+    await until(() => h.host.commands.some((c) => c.action === 'play_on'), 3_000, 'play_on sent')
+    expect(h.host.commands.at(-1)).toMatchObject({ action: 'play_on', roundNumber: 1 })
+    h.clock.advance(h.timing.trackRevealMs)
+    await h.host.waitForPhase('ROUND_COMPLETE')
+    h.clock.advance(h.timing.roundCompleteMs)
+    await until(() => h.host.commands.some((c) => c.action === 'stop'), 3_000, 'fade-out stop sent')
+    expect(h.host.commands.find((c) => c.action === 'stop')).toMatchObject({ roundNumber: 1, fadeOut: true })
     expect(next.round!.criteria.filter((c) => c.status === 'awarded').every((c) => c.awardedTo === guesser!.id)).toBe(true)
   })
 

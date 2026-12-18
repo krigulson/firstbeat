@@ -253,7 +253,21 @@ export type PlaybackCommand =
       /** Clip-relative position to start/resume from. */
       fromClipMs: number
     }
-  | { commandId: string; roundNumber: number; action: 'pause' | 'stop' }
+  | {
+      commandId: string
+      roundNumber: number
+      /** TRACK_REVEAL: keep playing the revealed song past the clip until a stop (D-024). */
+      action: 'play_on'
+      atServerTime: number
+      fromClipMs: number
+    }
+  | {
+      commandId: string
+      roundNumber: number
+      action: 'pause' | 'stop'
+      /** stop only: fade out over ~2 s instead of cutting (end of a played-on song). */
+      fadeOut?: boolean
+    }
 
 export type PlaybackReportStatus = 'ready' | 'playing' | 'paused' | 'stopped' | 'error'
 

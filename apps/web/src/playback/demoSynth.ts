@@ -45,6 +45,8 @@ export class DemoSynth {
   private timer: ReturnType<typeof setInterval> | null = null
   private readonly voices = new Set<AudioScheduledSourceNode>()
   private stateValue: SynthState = 'idle'
+  /** Where scheduling ends (clip-relative ms): the clip end, or later when playing on. */
+  private endMs: number
 
   constructor(
     private readonly ctx: AudioContext,
@@ -61,6 +63,7 @@ export class DemoSynth {
     this.master.connect(this.bus)
     this.bus.connect(destination)
     this.noise = DemoSynth.makeNoise(ctx)
+    this.endMs = clipDurationMs
   }
 
   get state(): SynthState {
@@ -68,7 +71,7 @@ export class DemoSynth {
   }
 
   private get clipEndSec(): number {
-    return this.clipDurationMs / 1000
+    return this.endMs / 1000
   }
 
   /** Clip-relative position now (ms). */
@@ -77,8 +80,12 @@ export class DemoSynth {
     return clipPositionMs(this.ctx.currentTime, this.plan, this.clipDurationMs)
   }
 
-  /** Schedules playback per a StartPlan (see planStart). Replaces any running schedule. */
-  start(plan: StartPlan): void {
+  /**
+   * Schedules playback per a StartPlan (see planStart). Replaces any running schedule. `untilMs`
+   * (clip-relative) lets the music play on past the clip, e.g. during the reveal (D-024).
+   */
+  start(plan: StartPlan, untilMs = this.clipDurationMs): void {
+    this.endMs = Math.max(this.clipDurationMs, untilMs)
     this.silenceVoices()
     this.clearTimer()
     this.plan = plan
@@ -109,6 +116,19 @@ export class DemoSynth {
 
   stop(): void {
     this.silence()
+    this.stateValue = 'stopped'
+  }
+
+  /** Fades out over `seconds`, then stops (end of a played-on song). */
+  fadeOut(seconds: number): void {
+    const now = this.ctx.currentTime
+    const g = this.master.gain
+    g.cancelScheduledValues(now)
+    g.setValueAtTime(g.value, now)
+    g.linearRampToValueAtTime(0, now + seconds)
+    this.clearTimer()
+    this.silenceVoices(now + seconds + 0.05)
+    this.plan = null
     this.stateValue = 'stopped'
   }
 

@@ -306,8 +306,31 @@ describe('buzzing', () => {
     h.next()
     expect(h.phase()).toBe('TRACK_REVEAL')
     expect(h.round().reveal!.endReason).toBe('time_expired')
-    expect(h.lastPlayback().request.action).toBe('stop')
+    // The song plays on during the reveal (D-024) …
+    expect(h.lastPlayback().request).toMatchObject({ action: 'play_on', fromClipMs: h.round().clipDurationMs })
+    expect(h.round().playback.status).toBe('playing')
+    // … and fades out when the next round starts.
+    h.finishRound()
+    expect(h.lastPlayback('stop').request).toMatchObject({ action: 'stop', fadeOut: true, roundNumber: 1 })
   })
+
+  it('a song paused by a buzz plays on from that spot at the reveal; the last round fades out at game end', () => {
+    const h = new Harness({ settings: { rounds: 1, stealingEnabled: false } })
+    h.start()
+    h.toListening()
+    h.advance(3_000)
+    const [a] = h.nonDj()
+    h.answerFully(a!, { title: 'nope' })
+    h.advance(TIMINGS.answerResultMs)
+    expect(h.phase()).toBe('TRACK_REVEAL')
+    const playOn = h.lastPlayback('play_on').request
+    expect(playOn).toMatchObject({ fromClipMs: 3_000 })
+    expect(playOn).toMatchObject({ atServerTime: h.now + TIMINGS.playbackLeadMs })
+    h.finishRound()
+    expect(h.phase()).toBe('GAME_COMPLETE')
+    expect(h.lastPlayback('stop').request).toMatchObject({ fadeOut: true })
+  })
+
 })
 
 describe('answering, validation and steals', () => {

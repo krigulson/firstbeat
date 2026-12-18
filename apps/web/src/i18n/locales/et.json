@@ -429,7 +429,9 @@
     "stopNow": "PEATA LUGU",
     "stopped": "Lugu peatatud",
     "realAudio": "Päris muusika sinu enda äpist",
-    "reportFailed": "Serveriga ei saanud ühendust — proovin uuesti."
+    "reportFailed": "Serveriga ei saanud ühendust — proovin uuesti.",
+    "playOnNow": "LASE MÄNGIDA",
+    "playOn": "Lugu mängib edasi — peata see, kui uus voor algab"
   },
   "answer": {
     "yourTurn": "Sinu kord!",

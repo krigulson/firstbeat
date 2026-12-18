@@ -99,6 +99,8 @@ export interface RoundPlayback {
   anchor: { startedAt: number; fromClipMs: number } | null
   /** Clip position at the last pause. */
   pausedAtClipMs: number
+  /** The revealed song is playing on past the clip (TRACK_REVEAL / ROUND_COMPLETE, D-024). */
+  playingOn: boolean
   /** The controller must report `playing` by then (initial LISTENING only). */
   playStartDeadline: number | null
 }

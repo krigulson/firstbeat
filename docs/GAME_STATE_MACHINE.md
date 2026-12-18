@@ -292,7 +292,11 @@ Window = `max(remainingClipMs + buzzGraceAfterClipMs, stealMinWindowMs)`, plus `
 the max when playback resumes. Emit `steal_opened`.
 
 ### 4.9 TRACK_REVEAL → ROUND_COMPLETE
-Emit `PLAYBACK stop`. Build `RevealInfo` (track, clip, every resolved attempt's answer text + verdicts +
+The song **plays on** (D-024): if the controller has the clip prepared and is connected, emit
+`PLAYBACK play_on` (`fromClipMs` = current clip position, `atServerTime` = now, or now +
+`playbackLeadMs` when it was paused) and mark the round's playback `playingOn`; otherwise `PLAYBACK
+stop` as before. The song keeps playing through TRACK_REVEAL and ROUND_COMPLETE; when the next round
+begins or the game completes, `PLAYBACK stop` with `fadeOut: true` ends it (~2 s fade). Build `RevealInfo` (track, clip, every resolved attempt's answer text + verdicts +
 points, round points, `nextDjId` — `null` in the last round — and `endReason`). Add the track id to the
 played list. Emit `round_revealed`. Then ROUND_COMPLETE shows the leaderboard (`previousRanks` = ranks
 at the start of the round). Unfinished attempts of a skipped round are discarded.

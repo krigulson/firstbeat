@@ -16,7 +16,7 @@ import { useRoomStore } from '@/stores/room'
  */
 withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
 
-type Prompt = 'cue' | 'ready' | 'countdown' | 'play' | 'pause' | 'resume' | 'stop'
+type Prompt = 'cue' | 'ready' | 'countdown' | 'play' | 'pause' | 'resume' | 'play_on' | 'stop'
 
 const room = useRoomStore()
 const playback = usePlaybackStore()
@@ -50,7 +50,8 @@ const prompt = computed<Prompt | null>(() => {
       return playback.manualPrompt === 'countdown' ? 'countdown' : 'resume'
     case 'TRACK_REVEAL':
     case 'ROUND_COMPLETE':
-      return 'stop'
+      // The song plays on during the reveal (D-024); stop only when the game says so.
+      return playback.manualPrompt === 'play_on' ? 'play_on' : 'stop'
     default:
       return null
   }
@@ -63,15 +64,16 @@ const secondsToPlay = computed(() => {
   return Math.max(0, Math.ceil((deadline - now.value) / 1000))
 })
 
-const BIG: Record<'play' | 'pause' | 'resume' | 'stop', { icon: IconName; key: string; sub: string; tone: string }> = {
+const BIG: Record<'play' | 'pause' | 'resume' | 'play_on' | 'stop', { icon: IconName; key: string; sub: string; tone: string }> = {
   play: { icon: 'play', key: 'manual.playNow', sub: 'manual.playing', tone: 'go' },
   resume: { icon: 'play', key: 'manual.resumeNow', sub: 'manual.playing', tone: 'go' },
+  play_on: { icon: 'music', key: 'manual.playOnNow', sub: 'manual.playOn', tone: 'go' },
   pause: { icon: 'pause', key: 'manual.pauseNow', sub: 'manual.paused', tone: 'stop' },
   stop: { icon: 'stop', key: 'manual.stopNow', sub: 'manual.stopped', tone: 'end' },
 }
 const big = computed(() => {
   const p = prompt.value
-  return p === 'play' || p === 'pause' || p === 'resume' || p === 'stop' ? BIG[p] : null
+  return p === 'play' || p === 'pause' || p === 'resume' || p === 'play_on' || p === 'stop' ? BIG[p] : null
 })
 
 async function ready(): Promise<void> {

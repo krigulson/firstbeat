@@ -230,7 +230,7 @@ export class TestClient {
 
   /**
    * Acts as a playback device: answers every playback command with the matching report
-   * (prepare → ready, play/resume → playing, pause → paused, stop → stopped).
+   * (prepare → ready, play/resume/play_on → playing, pause → paused, stop → stopped).
    */
   autoPlayback(options: { failPrepare?: () => boolean } = {}): void {
     this.socket.on('playback:command', (command) => {
@@ -239,7 +239,7 @@ export class TestClient {
           ? options.failPrepare?.()
             ? 'error'
             : 'ready'
-          : command.action === 'play' || command.action === 'resume'
+          : command.action === 'play' || command.action === 'resume' || command.action === 'play_on'
             ? 'playing'
             : command.action === 'pause'
               ? 'paused'

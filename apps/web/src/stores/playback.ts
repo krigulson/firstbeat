@@ -14,7 +14,11 @@ import { DemoSynth, createAudioContext, playUnlockChime } from '@/playback/demoS
 import { planStart } from '@/playback/synthMath'
 import { useRoomStore } from './room'
 
-export type ManualPrompt = 'cue' | 'ready' | 'countdown' | 'play' | 'pause' | 'resume' | 'stop' | null
+export type ManualPrompt = 'cue' | 'ready' | 'countdown' | 'play' | 'pause' | 'resume' | 'play_on' | 'stop' | null
+
+/** A played-on song (reveal) runs at most this long past the clip, then fades by itself. */
+const PLAY_ON_MAX_MS = 90_000
+const FADE_OUT_SEC = 2
 
 interface Prepared {
   commandId: string
@@ -194,6 +198,40 @@ export const usePlaybackStore = defineStore('playback', () => {
     }, startDelayMs)
   }
 
+  /** Reveal: keep the music going past the clip (D-024). */
+  function handlePlayOn(cmd: Extract<PlaybackCommand, { action: 'play_on' }>): void {
+    clearStartTimer()
+    if (prepared.value?.source.kind === 'manual') {
+      manualPrompt.value = 'play_on'
+      void report(cmd, 'playing', { positionMs: cmd.fromClipMs })
+      return
+    }
+    const c = ctx
+    if (!synth || !c || c.state !== 'running') return // nothing to continue (no error: the reveal goes on)
+    if (synth.state === 'playing' || synth.state === 'scheduled') {
+      // Still inside the clip: extend the running schedule from the current position.
+      const plan = planStart({
+        atServerTime: Date.now() + room.clockOffset,
+        clockOffsetMs: room.clockOffset,
+        clientNowMs: Date.now(),
+        contextNowSec: c.currentTime,
+        fromClipMs: synth.position(),
+      })
+      synth.start(plan, prepared.value!.clip.durationMs + PLAY_ON_MAX_MS)
+    } else {
+      const plan = planStart({
+        atServerTime: cmd.atServerTime,
+        clockOffsetMs: room.clockOffset,
+        clientNowMs: Date.now(),
+        contextNowSec: c.currentTime,
+        fromClipMs: cmd.fromClipMs,
+      })
+      synth.start(plan, cmd.fromClipMs + PLAY_ON_MAX_MS)
+    }
+    synthStatus.value = 'playing'
+    void report(cmd, 'playing', { positionMs: cmd.fromClipMs })
+  }
+
   function handlePause(cmd: Extract<PlaybackCommand, { action: 'pause' | 'stop' }>): void {
     clearStartTimer()
     if (prepared.value?.source.kind === 'manual') {
@@ -214,7 +252,8 @@ export const usePlaybackStore = defineStore('playback', () => {
       void report(cmd, 'stopped')
       return
     }
-    synth?.stop()
+    if (cmd.action === 'stop' && cmd.fadeOut) synth?.fadeOut(FADE_OUT_SEC)
+    else synth?.stop()
     synthStatus.value = 'stopped'
     void report(cmd, 'stopped')
   }
@@ -228,6 +267,9 @@ export const usePlaybackStore = defineStore('playback', () => {
       case 'play':
       case 'resume':
         handlePlay(cmd)
+        break
+      case 'play_on':
+        handlePlayOn(cmd)
         break
       case 'pause':
         handlePause(cmd)

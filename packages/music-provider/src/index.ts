@@ -138,7 +138,13 @@ export interface ServerPlaybackSession {
   prepare(commandId: string, roundNumber: number, track: Track, clip: ClipWindow): Promise<void>
   play(commandId: string, roundNumber: number, atServerTime: number, fromClipMs: number): Promise<void>
   pause(commandId: string, roundNumber: number): Promise<void>
-  stop(commandId: string, roundNumber: number): Promise<void>
+  /** `fadeOut`: lower the volume over ~2 s before stopping, then restore it (D-024). */
+  stop(commandId: string, roundNumber: number, options?: { fadeOut?: boolean }): Promise<void>
+  /**
+   * TRACK_REVEAL (D-024): keep the revealed song playing past the clip (resume it if paused) until
+   * `stop`. Optional: without it the song stops at the reveal.
+   */
+  playOn?(commandId: string, roundNumber: number, atServerTime: number, fromClipMs: number): Promise<void>
   dispose(): Promise<void>
 }
 

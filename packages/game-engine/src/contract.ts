@@ -128,7 +128,9 @@ export type EngineCommand =
 export type PlaybackRequest =
   | { commandId: string; roundNumber: number; action: 'prepare'; track: Track; clip: ClipWindow }
   | { commandId: string; roundNumber: number; action: 'play' | 'resume'; atServerTime: number; fromClipMs: number }
-  | { commandId: string; roundNumber: number; action: 'pause' | 'stop' }
+  /** TRACK_REVEAL: keep playing the revealed song past the clip until a stop (D-024). */
+  | { commandId: string; roundNumber: number; action: 'play_on'; atServerTime: number; fromClipMs: number }
+  | { commandId: string; roundNumber: number; action: 'pause' | 'stop'; fadeOut?: boolean }
 
 export type EngineEffect =
   /** Broadcast a transient public event (animation/sound hint). */

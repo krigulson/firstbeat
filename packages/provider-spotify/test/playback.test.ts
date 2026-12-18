@@ -307,6 +307,47 @@ describe('Spotify playback session', () => {
     expect(ctx.reports.at(-1)).toMatchObject({ status: 'playing', positionMs: 4_050 })
   })
 
+  it('plays on at the reveal: resumes a paused song, leaves a running one alone', async () => {
+    const ctx = setup({ preferredDeviceName: 'Living Room' })
+    await prepared(ctx)
+    ctx.fake.on('PUT', `${API}/me/player/play`, () => noContent())
+    // Paused on our song (after a buzz): plain resume, no restart.
+    ctx.fake.on('GET', `${API}/me/player`, () => player(false, 64_000))
+    await ctx.session.playOn!('c2', 1, ctx.clock.time, 4_000)
+    const [resume] = ctx.fake.calledWith('PUT', `${API}/me/player/play`)
+    expect(resume!.body).toBeNull()
+    expect(ctx.reports.at(-1)).toEqual({ commandId: 'c2', roundNumber: 1, status: 'playing' })
+    // Already playing our song: nothing to do.
+    ctx.fake.calls.length = 0
+    ctx.fake.on('GET', `${API}/me/player`, () => player(true, 70_000))
+    await ctx.session.playOn!('c3', 1, ctx.clock.time, 10_000)
+    expect(ctx.fake.calledWith('PUT', `${API}/me/player/play`)).toHaveLength(0)
+    // Another round's command is ignored.
+    await ctx.session.playOn!('c4', 7, ctx.clock.time, 0)
+    expect(ctx.reports.at(-1)!.commandId).toBe('c3')
+  })
+
+  it('fades a played-on song out, pauses, and restores the volume', async () => {
+    const ctx = setup()
+    const mac = { id: 'dev-mac', name: 'MacBook', is_active: true, is_restricted: false, supports_volume: true, volume_percent: 50 }
+    ctx.fake.on('GET', `${API}/me/player/devices`, () => devices(mac))
+    ctx.fake.on('PUT', `${API}/me/player/volume`, () => noContent())
+    ctx.fake.on('PUT', `${API}/me/player/play`, () => noContent())
+    ctx.fake.on('PUT', `${API}/me/player/seek`, () => noContent())
+    ctx.fake.on('PUT', `${API}/me/player/pause`, () => noContent())
+    ctx.fake.on('GET', `${API}/me/player`, () => player(true, 60_000), () => player(false, 60_000))
+    await ctx.session.prepare('c1', 1, TRACK, CLIP)
+    ctx.fake.on('GET', `${API}/me/player`, () => player(false, 60_000), () => player(true, 60_100))
+    await ctx.session.play('c2', 1, ctx.clock.time, 0)
+    ctx.fake.calls.length = 0
+    ctx.fake.on('GET', `${API}/me/player`, () => player(false, 75_000))
+    await ctx.session.stop('c3', 1, { fadeOut: true })
+    const volumes = ctx.fake.calledWith('PUT', `${API}/me/player/volume`).map((c) => c.url.searchParams.get('volume_percent'))
+    expect(volumes).toEqual(['40', '30', '20', '10', '50'])
+    expect(ctx.fake.calledWith('PUT', `${API}/me/player/pause`).length).toBeGreaterThanOrEqual(1)
+    expect(ctx.reports.at(-1)).toMatchObject({ commandId: 'c3', status: 'stopped' })
+  })
+
   it('never reports playing when the player does not confirm it', async () => {
     const ctx = setup()
     await prepared(ctx)

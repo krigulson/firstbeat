@@ -429,7 +429,9 @@
     "stopNow": "STOP",
     "stopped": "Song stopped",
     "realAudio": "Real music from your own app",
-    "reportFailed": "Couldn't reach the server — trying again."
+    "reportFailed": "Couldn't reach the server — trying again.",
+    "playOnNow": "LET IT PLAY",
+    "playOn": "The song plays on — stop it when the next round starts"
   },
   "answer": {
     "yourTurn": "Your turn!",

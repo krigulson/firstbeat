@@ -43,7 +43,9 @@ import {
   markStatus,
   newPlayback,
   pausePlayback,
+  playOnOrStop,
   stopPlayback,
+  stopPlayingOn,
 } from './playback'
 import { connectedPlayers, currentRanks, findPlayer, isPlayerConnected, playersBySeat } from './players'
 import { PLAYING_PHASES, isOneOf } from './transitions'
@@ -724,7 +726,8 @@ export function enterReveal(ctx: Ctx, endReason: RevealInfo['endReason'], at: nu
   const track = round.track
   if (!track) throw new Error('TRACK_REVEAL without a track')
   round.buzzer = closeWindow(round.buzzer, at)
-  stopPlayback(ctx, at)
+  // The song plays on while the answer is revealed (D-024); it fades out when the next round starts.
+  playOnOrStop(ctx, at)
   // Unfinished attempts (skipped mid-answer) are discarded.
   round.attempts = round.attempts.filter((a) => a.status === 'resolved')
   round.activeBuzz = null
@@ -785,6 +788,7 @@ export function enterRoundComplete(ctx: Ctx, at: number): void {
 export function advanceAfterRound(ctx: Ctx, at: number): void {
   const s = ctx.s
   const round = s.round!
+  stopPlayingOn(ctx, at)
   if (round.number >= s.settings.rounds) enterGameComplete(ctx, at)
   else beginRound(ctx, round.number + 1, round.reveal?.nextDjId ?? null, round.djSeat, at, round.djId)
 }
@@ -805,6 +809,7 @@ export function skipRound(ctx: Ctx, endReason: RevealInfo['endReason'], at: numb
 export function enterGameComplete(ctx: Ctx, at: number): void {
   const s = ctx.s
   const round = s.round
+  stopPlayingOn(ctx, at)
   if (round?.track && !round.reveal) {
     stopPlayback(ctx, at)
     round.attempts = round.attempts.filter((a) => a.status === 'resolved')

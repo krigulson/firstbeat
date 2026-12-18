@@ -131,9 +131,12 @@ export class PlaybackCoordinator {
       case 'play':
       case 'resume':
         return { ...base, action: request.action, atServerTime: request.atServerTime, fromClipMs: request.fromClipMs }
+      case 'play_on':
+        return { ...base, action: 'play_on', atServerTime: request.atServerTime, fromClipMs: request.fromClipMs }
       case 'pause':
+        return { ...base, action: 'pause' }
       case 'stop':
-        return { ...base, action: request.action }
+        return { ...base, action: 'stop', ...(request.fadeOut ? { fadeOut: true } : {}) }
     }
   }
 
@@ -166,11 +169,17 @@ export class PlaybackCoordinator {
       case 'resume':
         op = session.play(request.commandId, request.roundNumber, request.atServerTime, request.fromClipMs)
         break
+      case 'play_on':
+        // Optional for providers: without it the song simply stops at the reveal as before.
+        op = session.playOn
+          ? session.playOn(request.commandId, request.roundNumber, request.atServerTime, request.fromClipMs)
+          : session.stop(request.commandId, request.roundNumber)
+        break
       case 'pause':
         op = session.pause(request.commandId, request.roundNumber)
         break
       case 'stop':
-        op = session.stop(request.commandId, request.roundNumber)
+        op = session.stop(request.commandId, request.roundNumber, request.fadeOut ? { fadeOut: true } : undefined)
         break
     }
     op.catch((err: unknown) => {

@@ -233,3 +233,11 @@ Feedback from the first evening with friends, agreed with the owner item by item
   game judged wrong, once per criterion; a dispute needs more yes than no, so silence does not turn a
   wrong answer right. The DJ's own review decision stays final. An accepted vote re-scores the attempt
   (a criterion stolen meanwhile stays with the stealer; both keep the points).
+
+### Stage 2 (atmosphere)
+- **The song plays on after the reveal.** Instead of stopping at TRACK_REVEAL the engine sends
+  `play_on`: Spotify resumes the paused song (or leaves a running one alone), the demo synth keeps
+  going, a manual DJ sees "LASE MÄNGIDA". When the next round starts or the game ends, a `stop` with
+  `fadeOut` ends it: Spotify lowers the volume in 5 steps over ~2 s, pauses and restores the volume
+  (always, also when superseded); the demo synth ramps down. `playOn` is optional for server
+  providers; without it the song stops at the reveal as before.

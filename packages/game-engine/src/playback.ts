@@ -65,6 +65,7 @@ export function newPlayback(at: number): RoundPlayback {
     preparedFor: null,
     anchor: null,
     pausedAtClipMs: 0,
+    playingOn: false,
     playStartDeadline: null,
   }
 }
@@ -88,10 +89,14 @@ function setStatus(playback: RoundPlayback, status: PlaybackStatus, positionMs: 
   playback.updatedAt = at
 }
 
+type Timed = { atServerTime: number; fromClipMs: number }
 type RequestBody =
   | { action: 'prepare' }
-  | { action: 'play' | 'resume'; atServerTime: number; fromClipMs: number }
-  | { action: 'pause' | 'stop' }
+  | ({ action: 'play' } & Timed)
+  | ({ action: 'resume' } & Timed)
+  | ({ action: 'play_on' } & Timed)
+  | { action: 'pause' }
+  | { action: 'stop'; fadeOut?: boolean }
 
 /** Emits a PLAYBACK effect to the current controller and records the command. */
 export function issuePlayback(ctx: Ctx, body: RequestBody, at: number): string | null {
@@ -104,16 +109,12 @@ export function issuePlayback(ctx: Ctx, body: RequestBody, at: number): string |
   if (body.action === 'prepare') {
     if (!round.track || !round.clip) throw new Error('prepare without a track')
     request = { commandId, roundNumber: round.number, action: 'prepare', track: round.track, clip: round.clip }
-  } else if (body.action === 'play' || body.action === 'resume') {
-    request = {
-      commandId,
-      roundNumber: round.number,
-      action: body.action,
-      atServerTime: body.atServerTime,
-      fromClipMs: body.fromClipMs,
-    }
+  } else if (body.action === 'pause') {
+    request = { commandId, roundNumber: round.number, action: 'pause' }
+  } else if (body.action === 'stop') {
+    request = { commandId, roundNumber: round.number, action: 'stop', ...(body.fadeOut ? { fadeOut: true } : {}) }
   } else {
-    request = { commandId, roundNumber: round.number, action: body.action }
+    request = { ...body, commandId, roundNumber: round.number }
   }
   round.playback.commands.push({ commandId, action: body.action, issuedAt: at, target: key, reports: [] })
   emit(ctx, { type: 'PLAYBACK', target: targetFor(key, s), request })
@@ -155,6 +156,37 @@ export function stopPlayback(ctx: Ctx, at: number): void {
   }
   round.playback.anchor = null
   round.playback.playStartDeadline = null
+}
+
+/**
+ * TRACK_REVEAL (D-024): the revealed song plays on past the clip — the controller resumes it if it
+ * was paused (buzz) and lets it run — until `stopPlayingOn` fades it out when the next round starts or
+ * the game ends. Falls back to a plain stop when the controller cannot play (not prepared / offline).
+ */
+export function playOnOrStop(ctx: Ctx, at: number): void {
+  const s = ctx.s
+  const round = s.round!
+  const playback = round.playback
+  if (playback.commands.length === 0 || !controllerReady(s)) {
+    stopPlayback(ctx, at)
+    return
+  }
+  const running = playback.anchor != null
+  const fromClipMs = clipPositionAt(s, round, at)
+  issuePlayback(ctx, { action: 'play_on', atServerTime: running ? at : at + ctx.deps.timing.playbackLeadMs, fromClipMs }, at)
+  setStatus(playback, 'playing', fromClipMs, at)
+  playback.anchor = null
+  playback.playStartDeadline = null
+  playback.playingOn = true
+}
+
+/** Fades out a played-on song (next round / game end). No-op otherwise. */
+export function stopPlayingOn(ctx: Ctx, at: number): void {
+  const round = ctx.s.round
+  if (!round?.playback.playingOn) return
+  issuePlayback(ctx, { action: 'stop', fadeOut: true }, at)
+  setStatus(round.playback, 'stopped', round.playback.positionMs, at)
+  round.playback.playingOn = false
 }
 
 /**
