@@ -14,6 +14,7 @@ import type {
   SpotifyDevicesResponse,
   SpotifyPlaylistsResponse,
   Track,
+  TrackFact,
 } from '@firstbeat/shared'
 
 /**
@@ -68,6 +69,11 @@ export interface OriginalYearLookup {
   originalYear(title: string, artists: readonly string[]): Promise<number | null>
 }
 
+/** A short fact about a song (or its artist) for the reveal (Wikipedia). */
+export interface TrackFactLookup {
+  factFor(title: string, artists: readonly string[]): Promise<TrackFact | null>
+}
+
 export interface ProviderRegistry {
   readonly builtinCatalog: CatalogProvider
   readonly demoAdapter: ClientPlaybackAdapter
@@ -76,6 +82,8 @@ export interface ProviderRegistry {
   readonly spotify: SpotifyGate
   /** Null/absent when disabled (MUSICBRAINZ_ENABLED=false) or in tests. */
   readonly originalYears?: OriginalYearLookup | null
+  /** Null/absent when disabled (FACTS_ENABLED=false) or in tests. */
+  readonly facts?: TrackFactLookup | null
   /** Catalog for a room's configured source; falls back to the built-in catalog. */
   catalogFor(roomId: string, source: CatalogSource): CatalogProvider
   /** Drops per-room provider state (e.g. a room's Spotify catalog) when the room closes. */

@@ -110,6 +110,8 @@ const envSchema = z.object({
     .max(1_000_000)
     .default(DEFAULT_FAILED_LOOKUPS_PER_MINUTE),
   MUSICBRAINZ_ENABLED: booleanFlag.default(true),
+  /** Song facts from Wikipedia at the reveal (D-024; off in tests). */
+  FACTS_ENABLED: booleanFlag.optional(),
   /** "Show on TV" for LG webOS TVs on the home network (off in tests). */
   TV_CONTROL_ENABLED: booleanFlag.optional(),
   /** Where local state lives (paired TVs). Default ~/.firstbeat — outside the repository. */
@@ -150,6 +152,8 @@ export interface ServerConfig {
    * (Spotify). Sends only song title + artist to musicbrainz.org.
    */
   musicBrainz: { enabled: boolean; userAgent: string }
+  /** Song / artist facts from Wikipedia summaries for the reveal. Sends only title + artist. */
+  facts: { enabled: boolean; userAgent: string }
   /** LG webOS "show on TV"; pairing keys are stored in `pairingFile` (mode 0600). */
   tvControl: { enabled: boolean; pairingFile: string }
   /** Where the server's Spotify account tokens are kept (mode 0600); null = memory only (tests). */
@@ -205,6 +209,7 @@ export function loadConfig(env: Env = process.env): ServerConfig {
     emptyRoomTtlMs: TIMING.emptyRoomTtlMs,
     unclaimedRoomTtlMs: UNCLAIMED_ROOM_TTL_MS,
     musicBrainz: { enabled: e.MUSICBRAINZ_ENABLED, userAgent: e.MUSICBRAINZ_USER_AGENT },
+    facts: { enabled: e.FACTS_ENABLED ?? e.NODE_ENV !== 'test', userAgent: e.MUSICBRAINZ_USER_AGENT },
     tvControl: {
       enabled: e.TV_CONTROL_ENABLED ?? e.NODE_ENV !== 'test',
       pairingFile: join(dataDir, 'tvs.json'),

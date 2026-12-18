@@ -481,7 +481,11 @@
       "skipped": "Round skipped.",
       "playback_failed": "Playback failed — round skipped."
     },
-    "answered": "answered “{text}”"
+    "answered": "answered “{text}”",
+    "didYouKnow": "Did you know?",
+    "factYear": "This song came out in {year} — {n} year ago. | This song came out in {year} — {n} years ago.",
+    "factYearApprox": "This song came out around {year} — about {n} year ago. | This song came out around {year} — about {n} years ago.",
+    "factThisYear": "This song only came out this year ({year})."
   },
   "roundComplete": {
     "title": "Round {n} complete",

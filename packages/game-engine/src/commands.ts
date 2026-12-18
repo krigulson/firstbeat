@@ -225,6 +225,14 @@ export function dispatch(ctx: Ctx, cmd: EngineCommand, now: number): DispatchOut
       s.settings = next
       return
     }
+    case 'SET_TRACK_FACT': {
+      requirePhase(ctx, cmd.type)
+      const round = s.round
+      if (!round || round.number !== cmd.roundNumber || !round.track) fail('STALE', 'Round mismatch')
+      round.fact = cmd.fact
+      if (round.reveal) round.reveal.fact = cmd.fact
+      return
+    }
     case 'VOTE_ANSWER':
       requirePlayer(s, cmd.by)
       requirePhase(ctx, cmd.type)

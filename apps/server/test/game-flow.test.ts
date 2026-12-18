@@ -155,6 +155,33 @@ describe.skipIf(!ENGINE_READY)('Gameplay with the real engine', () => {
     expect(disputed.round!.reveal!.votes[1]).toMatchObject({ kind: 'dispute', criterion: 'artist', submitted: 'nobody at all' })
   })
 
+  it('a Wikipedia fact for the song is looked up at lock-in and shown only at the reveal (D-024)', async () => {
+    const fact = { text: 'A famous song by a famous band.', about: 'song' as const, lang: 'en' as const, source: { label: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/X' } }
+    const asked: string[] = []
+    const providers = {
+      ...createFakeProviders(),
+      facts: {
+        factFor: async (title: string) => {
+          asked.push(title)
+          return fact
+        },
+      },
+    }
+    const h = await game({ playerCount: 2, deps: { providers }, settings: { stealingEnabled: false } })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const track = await selectFirst(h, dj)
+    await until(() => asked.length === 1, 3_000, 'fact asked')
+    expect(asked).toEqual([track.title])
+    await toListening(h)
+    const [guesser] = nonDj(h, dj)
+    expect(JSON.stringify(guesser!.state)).not.toContain(fact.text)
+    expect((await buzz(guesser!)).ok).toBe(true)
+    await answer(h, guesser!, { title: 'nope' })
+    const reveal = await afterResult(h)
+    expect(reveal.round!.reveal!.fact).toEqual(fact)
+  })
+
   it('scores an incorrect answer with zero points and verdicts', async () => {
     const h = await game({ playerCount: 2, settings: { stealingEnabled: false } })
     await startGame(h)

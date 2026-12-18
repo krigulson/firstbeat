@@ -298,12 +298,14 @@ function normalizeState(s: EngineState): void {
   round.suggestionsRequestId ??= null
   round.autoTrackRequestId ??= null
   round.pendingAutoReply ??= null
+  round.fact ??= null
   const playback = round.playback as unknown as Record<string, unknown> | undefined
   if (playback) playback.playingOn ??= false
   for (const attempt of (round.attempts ?? []) as Array<Partial<AttemptRecord>>) attempt.voteCandidates ??= []
   const reveal = round.reveal as (Partial<RevealInfo> & Record<string, unknown>) | null | undefined
   if (reveal) {
     reveal.votes ??= []
+    reveal.fact ??= null
     for (const [i, a] of (reveal.attempts ?? []).entries()) {
       const partial = a as Partial<RevealAttempt>
       partial.attemptId ??= round.attempts?.[i]?.attemptId ?? `restored-${i}`

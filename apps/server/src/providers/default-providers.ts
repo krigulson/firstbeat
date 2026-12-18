@@ -26,6 +26,7 @@ import type { SpotifyCallFailure, SpotifyResolveCache } from '@firstbeat/provide
 import type { CatalogSource, Track } from '@firstbeat/shared'
 import type { ServerConfig } from '../config'
 import { createMusicBrainzYearLookup } from '@firstbeat/provider-musicbrainz'
+import { createWikipediaFactLookup } from '@firstbeat/provider-wikipedia'
 import { buildProviderInfo } from './provider-info'
 import { disabledSpotifyGate, type ProviderRegistry, type SpotifyGate } from './provider-registry'
 
@@ -170,6 +171,7 @@ export function createDefaultProviders(config: ServerConfig, logger: Logger): Pr
     originalYears: config.musicBrainz.enabled
       ? createMusicBrainzYearLookup({ userAgent: config.musicBrainz.userAgent })
       : null,
+    facts: config.facts.enabled ? createWikipediaFactLookup({ userAgent: config.facts.userAgent }) : null,
     catalogFor,
     forgetRoom: (roomId) => {
       spotifyCatalogs.delete(roomId)

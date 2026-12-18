@@ -258,3 +258,13 @@ Feedback from the first evening with friends, agreed with the owner item by item
   candidates too electronic and will swap them later — see `apps/web/public/music/CREDITS.md`; the
   list lives in `src/lib/background-music.ts`). Files are 128 kbps MP3 (loudness-normalised), not in
   the PWA precache, served with range requests.
+
+### Stage 3
+- **"Did you know?" at the reveal.** After lock-in the server asks Wikipedia (new package
+  `@firstbeat/provider-wikipedia`, REST page summaries, Estonian first, then English) for the song's
+  page — it must name the artist — else the artist's page (must read like a musician's page), and keeps
+  one or two sentences. Sent: only title + artist. The engine stores it via `SET_TRACK_FACT` and shows
+  it only in `RevealInfo.fact` (hidden before the reveal). Without a page the client writes a sentence
+  from the year ("See lugu ilmus 1975 — 51 aastat tagasi"). `FACTS_ENABLED` (off in tests and E2E).
+  Live-checked: Mere lapsed, Bohemian Rhapsody, Kaelakee hääl (et), Rocket Man (en). The TV reveal
+  is now two columns (song + fact | votes, points, next DJ).

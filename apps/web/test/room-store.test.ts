@@ -71,6 +71,7 @@ describe('room store — snapshots', () => {
           roundPoints: { p1: 15 },
           nextDjId: 'p1',
           votes: [],
+          fact: null,
           endReason: 'all_resolved',
         },
       },

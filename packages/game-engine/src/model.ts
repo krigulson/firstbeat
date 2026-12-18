@@ -24,6 +24,7 @@ import type {
   RevealInfo,
   RoomSettings,
   Track,
+  TrackFact,
 } from '@firstbeat/shared'
 import type { PlaybackRequest } from './contract'
 
@@ -195,6 +196,8 @@ export interface RoundState {
   /** Criteria each player answered wrong this round. */
   wrongCriteria: Record<string, CriterionId[]>
   reveal: RevealInfo | null
+  /** Fact for the reveal, set by the server after lock-in (hidden until TRACK_REVEAL). */
+  fact: TrackFact | null
   /** RoundRecord already pushed to the game's history. */
   recorded: boolean
 }

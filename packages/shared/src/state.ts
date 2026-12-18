@@ -138,6 +138,14 @@ export interface AnswerVote {
   points: number
 }
 
+/** A short fact about the revealed song or its artist (Wikipedia summary, D-024). */
+export interface TrackFact {
+  text: string
+  about: 'song' | 'artist'
+  lang: 'et' | 'en'
+  source: { label: string; url: string }
+}
+
 export interface RevealInfo {
   track: RevealedTrack
   clip: ClipWindow | null
@@ -147,6 +155,8 @@ export interface RevealInfo {
   nextDjId: string | null
   /** Votes on near-miss and disputed answers (D-024). */
   votes: AnswerVote[]
+  /** "Did you know?" — null when none was found (the client then builds one from the year). */
+  fact: TrackFact | null
   /** Why the round ended. */
   endReason: 'all_resolved' | 'no_eligible_players' | 'time_expired' | 'skipped' | 'playback_failed'
 }

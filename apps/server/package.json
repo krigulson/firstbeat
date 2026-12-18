@@ -23,6 +23,7 @@
     "@firstbeat/music-provider": "workspace:*",
     "@firstbeat/provider-mock": "workspace:*",
     "@firstbeat/provider-musicbrainz": "workspace:*",
+    "@firstbeat/provider-wikipedia": "workspace:*",
     "@firstbeat/provider-spotify": "workspace:*",
     "@firstbeat/scoring-engine": "workspace:*",
     "@firstbeat/shared": "workspace:*",

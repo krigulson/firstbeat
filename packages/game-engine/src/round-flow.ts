@@ -181,6 +181,7 @@ export function newRound(s: EngineState, number: number, dj: { id: string; seat:
     buzzedPlayerIds: [],
     wrongCriteria: {},
     reveal: null,
+    fact: null,
     recorded: false,
   }
 }
@@ -740,6 +741,7 @@ export function enterReveal(ctx: Ctx, endReason: RevealInfo['endReason'], at: nu
     roundPoints,
     nextDjId: decideNextDj(ctx, round, roundPoints),
     votes: [],
+    fact: round.fact,
     endReason,
   }
   addPlayed(s, track.id)

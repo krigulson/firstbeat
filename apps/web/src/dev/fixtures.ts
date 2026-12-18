@@ -85,6 +85,12 @@ function reveal(): RevealInfo {
     roundPoints: { p2: 15 },
     nextDjId: 'p2',
     votes: [],
+    fact: {
+      text: '"Hips Don\'t Lie" is a song by Colombian singer Shakira featuring Wyclef Jean. It became the best-selling single of the 21st century at the time.',
+      about: 'song',
+      lang: 'en',
+      source: { label: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Hips_Don%27t_Lie' },
+    },
     endReason: 'time_expired',
   }
 }

@@ -19,8 +19,22 @@ const { t } = useI18n()
 const reveal = computed(() => room.round?.reveal ?? null)
 const track = computed(() => reveal.value?.track ?? null)
 const nextDj = computed(() => playerById(room.publicState, reveal.value?.nextDjId))
+/** "Did you know?": the Wikipedia fact, else a sentence from the release year. */
+const fact = computed(() => {
+  const r = reveal.value
+  if (!r) return null
+  if (r.fact) return { text: r.fact.text, source: r.fact.source }
+  const year = r.track.year
+  if (year == null) return null
+  const ago = new Date().getFullYear() - year
+  const key = r.track.yearReliability === 'reliable' ? 'reveal.factYear' : 'reveal.factYearApprox'
+  return {
+    text: ago > 0 ? t(key, { year, n: ago }, ago) : t('reveal.factThisYear', { year }),
+    source: null,
+  }
+})
 // On the TV the vote cards need room: a smaller cover while votes are shown.
-const artSize = computed(() => (props.size === 'lg' ? ((reveal.value?.votes.length ?? 0) > 0 ? 150 : 260) : 168))
+const artSize = computed(() => (props.size === 'lg' ? 240 : 168))
 const isManualDj = computed(() => room.publicState?.settings.playbackMode === 'manual' && room.isDj)
 const scorers = computed(() =>
   Object.entries(reveal.value?.roundPoints ?? {})
@@ -33,7 +47,11 @@ const attempts = computed(() =>
   (reveal.value?.attempts ?? []).map((a) => ({
     ...a,
     player: playerById(room.publicState, a.playerId),
-    texts: CRITERION_IDS.filter((c) => a.answer[c]).map((c) => ({ c, text: a.answer[c]!, verdict: a.verdicts[c] ?? null })),
+    texts: CRITERION_IDS.filter((c) => a.answer[c]).map((c) => ({
+      c,
+      text: a.answer[c]!,
+      verdict: a.verdicts[c] ?? null,
+    })),
   })),
 )
 </script>
@@ -41,53 +59,103 @@ const attempts = computed(() =>
 <template>
   <section v-if="reveal && track" class="fb-reveal" :class="`fb-reveal--${size}`">
     <ManualPlaybackPanel v-if="isManualDj && size === 'md'" compact />
-    <div class="fb-reveal__hero">
-      <p class="fb-eyebrow">{{ t('reveal.title') }}</p>
-      <div class="fb-reveal__art">
-        <TrackArt :url="track.artworkUrl" :seed="track.title + track.artists.join()" :size="artSize" :alt="t('reveal.artworkAlt')" />
+    <div class="fb-reveal__cols">
+      <div class="fb-reveal__main">
+        <div class="fb-reveal__hero">
+          <p class="fb-eyebrow">{{ t('reveal.title') }}</p>
+          <div class="fb-reveal__art">
+            <TrackArt
+              :url="track.artworkUrl"
+              :seed="track.title + track.artists.join()"
+              :size="artSize"
+              :alt="t('reveal.artworkAlt')"
+            />
+          </div>
+          <h1 class="fb-reveal__song">{{ track.title }}</h1>
+          <p class="fb-reveal__artist">{{ track.artists.join(', ') }}</p>
+          <p class="fb-reveal__year">
+            <span v-if="track.year != null" class="fb-num">{{ track.year }}</span>
+            <span v-else>{{ t('reveal.unknownYear') }}</span>
+            <AppPill
+              v-if="track.year != null && track.yearReliability !== 'reliable'"
+              tone="gold"
+              size="sm"
+            >
+              {{ t('reveal.approximateYear') }}
+            </AppPill>
+          </p>
+          <a
+            v-if="track.attribution"
+            class="fb-reveal__attr"
+            :href="track.attribution.url"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {{ track.attribution.label }}
+          </a>
+          <p class="fb-reveal__reason">{{ t(`reveal.endReason.${reveal.endReason}`) }}</p>
+        </div>
+
+        <aside v-if="fact" class="fb-reveal__fact" data-testid="reveal-fact">
+          <span class="fb-reveal__fact-icon" aria-hidden="true">💡</span>
+          <div>
+            <p class="fb-reveal__fact-title">{{ t('reveal.didYouKnow') }}</p>
+            <p class="fb-reveal__fact-text">{{ fact.text }}</p>
+            <a
+              v-if="fact.source"
+              class="fb-reveal__fact-src"
+              :href="fact.source.url"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {{ fact.source.label }}
+            </a>
+          </div>
+        </aside>
       </div>
-      <h1 class="fb-reveal__song">{{ track.title }}</h1>
-      <p class="fb-reveal__artist">{{ track.artists.join(', ') }}</p>
-      <p class="fb-reveal__year">
-        <span v-if="track.year != null" class="fb-num">{{ track.year }}</span>
-        <span v-else>{{ t('reveal.unknownYear') }}</span>
-        <AppPill v-if="track.year != null && track.yearReliability !== 'reliable'" tone="gold" size="sm">
-          {{ t('reveal.approximateYear') }}
-        </AppPill>
-      </p>
-      <a v-if="track.attribution" class="fb-reveal__attr" :href="track.attribution.url" target="_blank" rel="noopener noreferrer">
-        {{ track.attribution.label }}
-      </a>
-      <p class="fb-reveal__reason">{{ t(`reveal.endReason.${reveal.endReason}`) }}</p>
-    </div>
 
-    <AnswerVotes :readonly="props.size === 'lg' || room.isSpectator" :wide="props.size === 'lg'" />
+      <div class="fb-reveal__side">
+        <AnswerVotes
+          :readonly="props.size === 'lg' || room.isSpectator"
+          :wide="props.size === 'lg'"
+        />
 
-    <AppCard padding="md" class="fb-reveal__card">
-      <h2 class="fb-reveal__h">{{ t('reveal.roundPoints') }}</h2>
-      <ul v-if="scorers.length" class="fb-reveal__scorers">
-        <li v-for="s in scorers" :key="s.player!.id">
-          <PlayerAvatar :avatar="s.player!.avatar" :size="32" />
-          <span class="fb-reveal__name">{{ s.player!.name }}</span>
-          <span class="fb-reveal__pts fb-num" :class="{ 'is-neg': s.points < 0 }">
-            {{ s.points > 0 ? '+' : '' }}{{ s.points }}p
-          </span>
-        </li>
-      </ul>
-      <p v-else class="fb-reveal__none">{{ t('reveal.nobodyScored') }}</p>
-      <ul v-if="attempts.length" class="fb-reveal__attempts">
-        <li v-for="(a, i) in attempts" :key="i">
-          <span class="fb-reveal__attempt-name">{{ a.player?.name }}</span>
-          <span v-for="x in a.texts" :key="x.c" class="fb-reveal__attempt" :class="`is-${x.verdict}`">
-            <AppIcon :name="x.verdict === 'correct' ? 'check' : 'x'" :size="14" />{{ x.text }}
-          </span>
-        </li>
-      </ul>
-    </AppCard>
+        <AppCard padding="md" class="fb-reveal__card">
+          <h2 class="fb-reveal__h">{{ t('reveal.roundPoints') }}</h2>
+          <ul v-if="scorers.length" class="fb-reveal__scorers">
+            <li v-for="s in scorers" :key="s.player!.id">
+              <PlayerAvatar :avatar="s.player!.avatar" :size="32" />
+              <span class="fb-reveal__name">{{ s.player!.name }}</span>
+              <span class="fb-reveal__pts fb-num" :class="{ 'is-neg': s.points < 0 }">
+                {{ s.points > 0 ? '+' : '' }}{{ s.points }}p
+              </span>
+            </li>
+          </ul>
+          <p v-else class="fb-reveal__none">{{ t('reveal.nobodyScored') }}</p>
+          <ul v-if="attempts.length" class="fb-reveal__attempts">
+            <li v-for="(a, i) in attempts" :key="i">
+              <span class="fb-reveal__attempt-name">{{ a.player?.name }}</span>
+              <span
+                v-for="x in a.texts"
+                :key="x.c"
+                class="fb-reveal__attempt"
+                :class="`is-${x.verdict}`"
+              >
+                <AppIcon :name="x.verdict === 'correct' ? 'check' : 'x'" :size="14" />{{ x.text }}
+              </span>
+            </li>
+          </ul>
+        </AppCard>
 
-    <div v-if="nextDj" class="fb-reveal__next">
-      <PlayerAvatar :avatar="nextDj.avatar" :size="36" dj />
-      <span>{{ nextDj.id === room.participantId ? t('reveal.nextDjYou') : t('reveal.nextDj', { name: nextDj.name }) }}</span>
+        <div v-if="nextDj" class="fb-reveal__next">
+          <PlayerAvatar :avatar="nextDj.avatar" :size="36" dj />
+          <span>{{
+            nextDj.id === room.participantId
+              ? t('reveal.nextDjYou')
+              : t('reveal.nextDj', { name: nextDj.name })
+          }}</span>
+        </div>
+      </div>
     </div>
   </section>
 </template>
@@ -135,6 +203,55 @@ const attempts = computed(() =>
 .fb-reveal__reason {
   font-size: var(--fb-text-sm);
   color: var(--fb-text-muted);
+}
+.fb-reveal__cols,
+.fb-reveal__main,
+.fb-reveal__side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+/* TV: song and fact on the left, votes / points / next DJ on the right. */
+.fb-reveal--lg .fb-reveal__cols {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 40px;
+}
+.fb-reveal--lg .fb-reveal__main,
+.fb-reveal--lg .fb-reveal__side {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.fb-reveal__fact {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: var(--fb-radius-md);
+  border: 1px solid rgba(255, 200, 80, 0.3);
+  background: rgba(255, 200, 80, 0.07);
+  animation: fb-reveal-blur 0.7s 0.5s var(--fb-ease-out) both;
+}
+.fb-reveal__fact-icon {
+  font-size: 1.4rem;
+  line-height: 1.2;
+}
+.fb-reveal__fact-title {
+  font-size: var(--fb-text-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fb-gold);
+}
+.fb-reveal__fact-text {
+  margin-top: 2px;
+  line-height: 1.4;
+}
+.fb-reveal__fact-src {
+  font-size: var(--fb-text-xs);
+}
+.fb-reveal--lg .fb-reveal__fact {
+  font-size: 1.15rem;
 }
 .fb-reveal__h {
   font-size: 1rem;

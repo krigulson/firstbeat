@@ -91,6 +91,8 @@ export default defineConfig({
       WEB_ORIGIN: BASE_URL,
       WEB_DIST_DIR: resolve(repoRoot, 'apps/web/dist'),
       FIRSTBEAT_FAST_TIMERS: '1',
+      // No live Wikipedia lookups from the test run.
+      FACTS_ENABLED: 'false',
       // Every simulated player, room and TV comes from 127.0.0.1: lift the per-IP abuse limits.
       RATE_LIMIT_ROOM_ENTRY_PER_MINUTE: '10000',
       MAX_ROOMS_PER_IP: '10000',

@@ -238,6 +238,9 @@ importers:
       '@firstbeat/provider-spotify':
         specifier: workspace:*
         version: link:../../packages/provider-spotify
+      '@firstbeat/provider-wikipedia':
+        specifier: workspace:*
+        version: link:../../packages/provider-wikipedia
       '@firstbeat/scoring-engine':
         specifier: workspace:*
         version: link:../../packages/scoring-engine
@@ -474,6 +477,15 @@ importers:
       '@firstbeat/shared':
         specifier: workspace:*
         version: link:../shared
+    devDependencies:
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.8)(jsdom@31.2.0)(vite@8.4.2(@types/node@22.20.8)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15))
+
+  packages/provider-wikipedia:
     devDependencies:
       typescript:
         specifier: ~6.0.3

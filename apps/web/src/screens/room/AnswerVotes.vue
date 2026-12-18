@@ -157,7 +157,7 @@ async function dispute(attemptId: string, criterion: CriterionId): Promise<void>
 /* TV: cards side by side so the round points stay on screen. */
 .fb-votes--wide {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
 }
 .fb-votes--wide .fb-vote__tally {
   justify-content: center;

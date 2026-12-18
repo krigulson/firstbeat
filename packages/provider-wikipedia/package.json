@@ -1,0 +1,18 @@
+{
+  "name": "@firstbeat/provider-wikipedia",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Short song / artist facts from Wikipedia summaries, shown at the reveal",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

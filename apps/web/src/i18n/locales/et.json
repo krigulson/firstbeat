@@ -481,7 +481,11 @@
       "skipped": "Voor jäeti vahele.",
       "playback_failed": "Esitus ebaõnnestus — voor jäeti vahele."
     },
-    "answered": "vastas „{text}“"
+    "answered": "vastas „{text}“",
+    "didYouKnow": "Kas teadsid?",
+    "factYear": "See lugu ilmus {year} — {n} aasta eest. | See lugu ilmus {year} — {n} aastat tagasi.",
+    "factYearApprox": "See lugu ilmus umbes {year} — ligi {n} aasta eest. | See lugu ilmus umbes {year} — ligi {n} aastat tagasi.",
+    "factThisYear": "See lugu ilmus alles sel aastal ({year})."
   },
   "roundComplete": {
     "title": "Voor {n} läbi",

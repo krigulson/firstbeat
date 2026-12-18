@@ -484,7 +484,7 @@ const playing = computed(() => round.value?.playback.status === 'playing')
   filter: drop-shadow(0 0 24px rgba(255, 176, 32, 0.6));
 }
 .fb-tv__reveal {
-  width: min(900px, 100%);
+  width: min(1560px, 100%);
 }
 .fb-tv__ctrl {
   display: flex;

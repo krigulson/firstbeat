@@ -91,6 +91,7 @@ export class RoomRuntime {
   readonly code: string
   private readonly connections = new Map<string, ParticipantConnection>()
   private reactionSeq = 0
+  private factKey: string | null = null
   private readonly coordinator: PlaybackCoordinator
   private readonly logger: Logger
   private timer: TimerHandle | null = null
@@ -307,6 +308,24 @@ export class RoomRuntime {
     }
     this.dispatchOrThrow({ type: 'UPDATE_SETTINGS', by, patch })
     if (patch.playbackMode === 'spotify') this.dispatch({ type: 'PROVIDER_STATUS', status: 'ready' })
+  }
+
+  /**
+   * Looks up a "did you know?" fact for the locked-in song (Wikipedia, D-024) once per round; the
+   * engine keeps it hidden until the reveal. Failures just mean no fact.
+   */
+  private lookupFact(roundNumber: number, track: Track): void {
+    const facts = this.deps.providers.facts
+    if (!facts) return
+    const key = `${this.engine.getPublicState(this.now()).gameNumber}:${roundNumber}:${track.id}`
+    if (this.factKey === key) return
+    this.factKey = key
+    facts
+      .factFor(track.title, track.artists)
+      .then((fact) => {
+        if (fact && !this.closed) this.dispatch({ type: 'SET_TRACK_FACT', roundNumber, fact })
+      })
+      .catch((err: unknown) => this.logger.debug({ err }, 'fact lookup failed'))
   }
 
   /** Broadcasts a player's emoji reaction to the room (ephemeral; not engine state). */
@@ -659,6 +678,7 @@ export class RoomRuntime {
         this.deps.transport.emit('game:event', effect.event)
         return
       case 'PLAYBACK':
+        if (effect.request.action === 'prepare') this.lookupFact(effect.request.roundNumber, effect.request.track)
         this.coordinator.handle(effect.target, effect.request)
         return
       case 'REQUEST_SUGGESTIONS':
