@@ -1,4 +1,4 @@
-import { leakingPayloads, documentText } from '../helpers/privacy'
+import { documentText, leakingPayloads, withoutOwnAnswerOptions } from '../helpers/privacy'
 import {
   buzz,
   expect,
@@ -78,7 +78,9 @@ test('players auto-advance from the lobby; only the DJ ever sees the track befor
 
   // Nothing a guesser or the TV received so far (WebSocket frames + polling responses) names the track.
   for (const d of watchers) {
-    const leaks = leakingPayloads(d.wire.snapshot(), secrets)
+    // The answering player may see their own six options (D-024); nothing else, and nobody else.
+    const frames = d === answering ? withoutOwnAnswerOptions(d.wire.snapshot()) : d.wire.snapshot()
+    const leaks = leakingPayloads(frames, secrets)
     expect(leaks, `${d.label} received hidden track data before the reveal`).toEqual([])
     expect(d.wire.count, `${d.label} captured traffic`).toBeGreaterThan(0)
   }

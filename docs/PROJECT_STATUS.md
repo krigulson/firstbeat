@@ -1,16 +1,16 @@
 # FIRSTBEAT — Project Status
 
-_Last updated: 2026-12-14 (Phase 5 complete — initial release candidate)_
+_Last updated: 2026-12-18 (playtest feedback, stages 1–3 — D-024)_
 
-## Quality gates (last run 2026-12-14)
+## Quality gates (last run 2026-12-18)
 
 | Gate | Result |
 |---|---|
-| `pnpm typecheck` | ✅ 12/12 packages, strict |
+| `pnpm typecheck` | ✅ 14/14 packages, strict |
 | `pnpm lint` | ✅ clean |
-| `pnpm test` | ✅ 944 passed, 2 skipped (Postgres tests need `DATABASE_URL`; verified once against postgres:17) |
+| unit + integration tests | ✅ 1069 passed, 2 skipped (Postgres tests need `DATABASE_URL`) — answer 414, game engine 153, server 138, Spotify 88, web 78, scoring 74, mock 48, music-intelligence 31, buzzer 20, shared 11, MusicBrainz 8, Wikipedia 6 |
 | `pnpm build` | ✅ web (PWA) + server bundle |
-| `pnpm test:e2e` | ✅ 28/28 — mobile Chromium (Pixel 7), mobile WebKit (iPhone 14), TV 1920×1080; 4.2 min |
+| `pnpm test:e2e` | ✅ 34/34 — mobile Chromium (Pixel 7), mobile WebKit (iPhone 14), TV 1920×1080; 5.3 min |
 
 ## Components
 

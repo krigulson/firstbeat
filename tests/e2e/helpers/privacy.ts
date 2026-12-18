@@ -41,6 +41,17 @@ export function jsonForm(text: string): string {
   return JSON.stringify(text).slice(1, -1)
 }
 
+/**
+ * D-024: the answering player's own multiple-choice options (`answer.options` in their private
+ * state) are the one approved place the right answer appears before the reveal. Blank them out so
+ * everything else in those frames is still checked.
+ */
+export function withoutOwnAnswerOptions(payloads: readonly string[]): string[] {
+  return payloads.map((p) =>
+    p.includes('state:private') ? p.replace(/\\?"options\\?":\{[^{}]*\}/g, '"options":{}') : p,
+  )
+}
+
 /** Payloads (from a snapshot) that contain any of the secrets. */
 export function leakingPayloads(payloads: readonly string[], secrets: readonly string[]): string[] {
   const forms = secrets.filter((s) => s.length > 0).map(jsonForm)
