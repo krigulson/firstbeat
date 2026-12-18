@@ -108,9 +108,33 @@ export interface PublicAttemptResult {
 }
 
 export interface RevealAttempt {
+  attemptId: string
   playerId: string
   answer: AnswerInput
   verdicts: Partial<Record<CriterionId, CriterionVerdict>>
+  points: number
+}
+
+/**
+ * 'close': the game was unsure (a near miss nobody reviewed) — accepted unless more players vote no.
+ * 'dispute': the answering player says the game was wrong — accepted only if more players vote yes.
+ */
+export type AnswerVoteKind = 'close' | 'dispute'
+
+/** A players' vote on one answer, held during TRACK_REVEAL (D-024). Closes at the phase deadline. */
+export interface AnswerVote {
+  voteId: string
+  attemptId: string
+  /** The player who answered (does not vote). */
+  playerId: string
+  criterion: CriterionId
+  submitted: string
+  expected: string
+  kind: AnswerVoteKind
+  yesBy: string[]
+  noBy: string[]
+  result: 'open' | 'accepted' | 'rejected'
+  /** Points the vote added to the answering player (0 unless accepted). */
   points: number
 }
 
@@ -121,6 +145,8 @@ export interface RevealInfo {
   /** Points earned this round per player (including bonus/penalty). */
   roundPoints: Record<string, number>
   nextDjId: string | null
+  /** Votes on near-miss and disputed answers (D-024). */
+  votes: AnswerVote[]
   /** Why the round ended. */
   endReason: 'all_resolved' | 'no_eligible_players' | 'time_expired' | 'skipped' | 'playback_failed'
 }
@@ -277,8 +303,13 @@ export interface PrivatePlayerState {
   buzzBlockedReason: 'is_dj' | 'already_buzzed' | 'not_open' | 'answered_wrong' | null
   dj: PrivateDjState | null
   answer: PrivateAnswerState | null
-  /** This player's own submitted answers this round (shown back to them only). */
-  myAttempts: Array<{ attemptId: string; answer: AnswerInput }>
+  /**
+   * This player's own submitted answers this round (shown back to them only). `awaitingVote`: near
+   * misses the other players will vote on at the reveal.
+   */
+  myAttempts: Array<{ attemptId: string; answer: AnswerInput; awaitingVote: CriterionId[] }>
+  /** During TRACK_REVEAL: own answers the game judged wrong that this player may still dispute. */
+  disputable: Array<{ attemptId: string; criterion: CriterionId }>
 }
 
 export interface SpectatorState {

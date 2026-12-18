@@ -211,7 +211,7 @@ was illogical, and categories/Auto DJ leaned on the curated catalog.
   jõululood/Eurovisioon — combinations of existing categories. Estonian Christmas and Eurovision are
   searched with Estonian words ("jõulud", "eesti laul") rather than genre tags.
 
-## D-024 Playtest with friends: smoother clips, live timing (owner, 2026-12-18)
+## D-024 Playtest with friends: smoother clips, live timing, typo votes (owner, 2026-12-18)
 Feedback from the first evening with friends, agreed with the owner item by item (stage 1 of 3).
 - **No audible jump at the clip start.** The desktop Spotify app ignores `position_ms` and started the
   song from 0:00 before our seek. During PREPARING_PLAYBACK the server now cues the clip silently:
@@ -222,3 +222,14 @@ Feedback from the first evening with friends, agreed with the owner item by item
 - **Timing during the game.** The host menu has "Ajastus": clip length, answer time, DJ selection time,
   rounds. Host-only `room:updateLiveSettings` (own strict schema: only these four fields) →
   `UPDATE_LIVE_SETTINGS`; values apply from the next use, never to a running timer.
+- **Friendlier typo matching.** Allowed typos now depend on the longer compact length: 1 from 5
+  characters (`Quen` → Queen, `Adel` → Adele), 2 from 10, 3 from 16 (was 7 / 14 / 20). Strings of ≤ 3
+  characters still need an exact match. A featured artist or one member of a combined credit alone
+  stays `close` (→ DJ or vote), so "Jay-Z" for *Umbrella* is not accepted silently.
+- **Players vote on near misses and disputes — at the reveal.** Before the reveal a vote would show the
+  answer to players who can still steal it, so votes wait for TRACK_REVEAL. A near miss nobody reviewed
+  (Auto DJ, automatic validation, the DJ timed out or left) is voted on and accepted unless more players
+  vote no — the owner chose "majority; a tie = right". The answering player may dispute an answer the
+  game judged wrong, once per criterion; a dispute needs more yes than no, so silence does not turn a
+  wrong answer right. The DJ's own review decision stays final. An accepted vote re-scores the attempt
+  (a criterion stolen meanwhile stays with the stealer; both keep the points).

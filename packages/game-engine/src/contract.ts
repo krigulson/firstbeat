@@ -30,6 +30,7 @@ import type {
   Track,
   TimingConfig,
   CategoryId,
+  CriterionId,
 } from '@firstbeat/shared'
 
 export type ParticipantRef = { kind: 'player'; id: string } | { kind: 'spectator'; id: string }
@@ -56,6 +57,11 @@ export type EngineCommand =
    * below the current round.
    */
   | { type: 'UPDATE_LIVE_SETTINGS'; by: string; patch: LiveSettingsPatch }
+  // ── answer votes at TRACK_REVEAL (D-024) ──
+  /** A player votes on another player's near-miss / disputed answer (may change their vote). */
+  | { type: 'VOTE_ANSWER'; by: string; voteId: string; accept: boolean }
+  /** The answering player says the game judged this criterion wrongly (once per criterion). */
+  | { type: 'DISPUTE_ANSWER'; by: string; attemptId: string; criterion: CriterionId }
   | { type: 'SET_PLAYBACK_CONTROLLER'; by: string; participantId: string }
   /** Server reports provider-level readiness (e.g. Spotify authorized + device present). */
   | { type: 'PROVIDER_STATUS'; status: 'ready' | 'not_ready' | 'unavailable' }

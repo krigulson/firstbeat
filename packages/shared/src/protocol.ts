@@ -291,6 +291,14 @@ export type GameEvent =
     }
   | { type: 'steal_opened'; roundNumber: number; criteria: CriterionId[] }
   | { type: 'round_revealed'; roundNumber: number }
+  | {
+      type: 'answer_vote_result'
+      roundNumber: number
+      playerId: string
+      criterion: CriterionId
+      accepted: boolean
+      points: number
+    }
   | { type: 'game_finished'; gameNumber: number; winnerId: string | null }
   | { type: 'game_aborted' }
   | { type: 'notice'; key: string; params?: Record<string, string | number> }
@@ -339,6 +347,10 @@ export interface ClientToServerEvents {
     ack: (res: Ack) => void,
   ) => void
   'dj:review': (payload: { reviewId: string; accept: boolean }, ack: (res: Ack) => void) => void
+  /** TRACK_REVEAL: vote on another player's near-miss / disputed answer. */
+  'answer:vote': (payload: { voteId: string; accept: boolean }, ack: (res: Ack) => void) => void
+  /** TRACK_REVEAL: the answering player says the game judged their answer wrongly. */
+  'answer:dispute': (payload: { attemptId: string; criterion: CriterionId }, ack: (res: Ack) => void) => void
 
   /**
    * The ack is sent immediately after arbitration. `accepted` is true only for the single

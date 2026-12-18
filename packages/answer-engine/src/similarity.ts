@@ -10,14 +10,25 @@ import type { MatchVerdict } from './index'
  */
 export const MATCH_THRESHOLDS = {
   /** If either compact string is this short or shorter, only an exact match can be 'correct'. */
-  shortMaxLength: 4,
-  /** similarity ≥ this (and the other guards) → 'correct'. With 1 edit this needs ≥ 7 characters. */
-  correctMinSimilarity: 0.85,
-  /** A 'correct' verdict never tolerates more than this many edits, however long the string. */
-  correctMaxEdits: 3,
-  /** similarity ≥ this → 'close' (ambiguous: rejected automatically or sent to the DJ). */
+  shortMaxLength: 3,
+  /**
+   * Typos forgiven as 'correct', by the longer compact length (D-024, friendlier for a party game):
+   * 1 edit from 5 characters ("Quen" → Queen), 2 from 10, 3 from 16. Never more than 3.
+   */
+  correctEdits: [
+    { minLength: 16, edits: 3 },
+    { minLength: 10, edits: 2 },
+    { minLength: 5, edits: 1 },
+  ],
+  /** similarity ≥ this → 'close' (ambiguous: the DJ or the other players decide). */
   closeMinSimilarity: 0.7,
 } as const
+
+/** How many edits still count as 'correct' for strings of this (longer, compact) length. */
+export function allowedEdits(maxLength: number): number {
+  for (const step of MATCH_THRESHOLDS.correctEdits) if (maxLength >= step.minLength) return step.edits
+  return 0
+}
 
 /**
  * Optimal String Alignment distance (restricted Damerau-Levenshtein): insertions, deletions,
@@ -114,7 +125,7 @@ export function isBetter(a: Comparison, b: Comparison): boolean {
  *  - identical compact forms (spacing-insensitive) or identical sorted-token forms → 'correct' (1.0)
  *  - either side purely numeric ("1999") → 'incorrect' unless identical
  *  - either side ≤ `shortMaxLength` characters → never 'correct' unless identical
- *  - similarity ≥ `correctMinSimilarity`, ≤ `correctMaxEdits` edits and the same numbers → 'correct'
+ *  - at most `allowedEdits(longer length)` edits and the same numbers → 'correct'
  *  - similarity ≥ `closeMinSimilarity` → 'close'
  *  - otherwise 'incorrect'
  * Similarity is the better of the direct and the word-order-insensitive comparison.
@@ -140,12 +151,7 @@ export function compareForms(input: TextForms, variant: TextForms): Comparison {
 
   const isShort = Math.min(inputLength, variantLength) <= MATCH_THRESHOLDS.shortMaxLength
   const numbersAgree = sameList(input.numbers, variant.numbers)
-  if (
-    !isShort &&
-    numbersAgree &&
-    edits <= MATCH_THRESHOLDS.correctMaxEdits &&
-    sim >= MATCH_THRESHOLDS.correctMinSimilarity
-  ) {
+  if (!isShort && numbersAgree && edits <= allowedEdits(maxLength)) {
     return { verdict: 'correct', similarity: sim }
   }
   if (sim >= MATCH_THRESHOLDS.closeMinSimilarity) return { verdict: 'close', similarity: sim }

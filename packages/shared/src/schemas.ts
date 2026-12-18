@@ -11,7 +11,7 @@ import {
   ROOM_CODE_LENGTH,
   SEARCH_QUERY_MAX_LENGTH,
 } from './constants'
-import { roomSettingsPatchSchema } from './settings'
+import { CRITERION_IDS, roomSettingsPatchSchema } from './settings'
 import { displayText, isEmojiAvatar, sanitizeDisplayText } from './text'
 
 export const roomCodeSchema = z
@@ -80,6 +80,8 @@ export const djSelectTrackSchema = z.union([
 ])
 
 export const djReviewSchema = z.object({ reviewId: id, accept: z.boolean() })
+export const answerVoteSchema = z.object({ voteId: id, accept: z.boolean() }).strict()
+export const answerDisputeSchema = z.object({ attemptId: id, criterion: z.enum(CRITERION_IDS) }).strict()
 
 export const buzzSchema = z.object({ windowId: id, buzzId: id })
 

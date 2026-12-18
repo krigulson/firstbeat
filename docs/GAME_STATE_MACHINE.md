@@ -56,7 +56,7 @@ scores or roles. The server feeds it authenticated commands plus `now`, and call
 | `ANSWERING` | Winner types answers | `SUBMIT_ANSWER`, or deadline (= empty submission) | `answerTimeSec` |
 | `ANSWER_VALIDATION` | Evaluate; optional DJ review; show result | review done + result shown | `djReviewTimeoutMs` / `answerResultMs` |
 | `STEAL` | Buzzer reopens for remaining criteria; playback resumes | accepted `BUZZ`, or window closes | see §4.8 |
-| `TRACK_REVEAL` | Reveal track, attempts, points, next DJ | timer | `trackRevealMs` |
+| `TRACK_REVEAL` | Reveal track, attempts, points, next DJ; answer votes (D-024) | timer | `trackRevealMs` (≥ `answerVoteMs` while votes are open) |
 | `ROUND_COMPLETE` | Leaderboard with rank changes | timer | `roundCompleteMs` |
 | `GAME_COMPLETE` | Podium, stats; Play Again / Return to Lobby | host action | none |
 | `PAUSED` | Host paused; all timers frozen | host `RESUME` | none |
@@ -265,10 +265,11 @@ the deadline millisecond — see the boundary note at the top) or the deadline (
 submission). Fields for criteria not offered are ignored (and dropped from the stored answer).
 Evaluation uses `evaluateAnswer` (answer-engine):
 - `correct` → correct; `incorrect` → incorrect; empty → not_attempted.
-- `close`: `validationMode = automatic` → incorrect. `dj_review` → a `PendingReview` is created for the
-  DJ for each close criterion; ANSWER_VALIDATION waits up to `djReviewTimeoutMs`. `REVIEW_DECISION`
-  accepts/rejects; timeout → reject (conservative). If the DJ is disconnected, reject immediately
-  (also when the DJ disconnects during the review).
+- `close`: `validationMode = automatic` → incorrect **for now**, and the criterion is remembered for a
+  players' vote at the reveal (`voteCandidates`, §4.9). `dj_review` → a `PendingReview` is created for
+  the DJ for each close criterion; ANSWER_VALIDATION waits up to `djReviewTimeoutMs`. `REVIEW_DECISION`
+  accepts/rejects (final). Timeout, or a disconnected DJ → rejected for now and voted on at the reveal
+  (D-024).
 Then `computeAward` (scoring-engine) produces points; criteria judged correct become `awarded` to the
 player (never re-awarded); the score is updated with `applyScoreDelta` (never below 0). Emit
 `answer_result`. **Nothing is ever awarded to a player who is no longer in the room**: if the
@@ -295,6 +296,20 @@ Emit `PLAYBACK stop`. Build `RevealInfo` (track, clip, every resolved attempt's 
 points, round points, `nextDjId` — `null` in the last round — and `endReason`). Add the track id to the
 played list. Emit `round_revealed`. Then ROUND_COMPLETE shows the leaderboard (`previousRanks` = ranks
 at the start of the round). Unfinished attempts of a skipped round are discarded.
+
+**Answer votes (D-024).** Only now — when everybody sees the answer anyway — the players may vote:
+- every unreviewed near miss of a player still in the room opens a `'close'` vote;
+- the answering player may dispute (`DISPUTE_ANSWER`) each criterion the game judged wrong, once
+  (not a DJ's own decision) → a `'dispute'` vote.
+Voters: connected players except the answerer (`VOTE_ANSWER`, changeable until decided). A vote is
+decided when everyone eligible has voted, or at the TRACK_REVEAL deadline, which is extended to at least
+`answerVoteMs` after the latest vote opened (pause / restart freeze it like any phase timer). `'close'`
+is accepted unless more vote no (tie / silence = right); `'dispute'` only if more vote yes. Accepting
+re-scores that attempt as if the criterion had been correct (points, speed bonus, penalty refund, score
+via `applyScoreDelta`); an open criterion becomes `awarded` to the answerer, one stolen meanwhile stays
+the stealer's (both keep the points). The reveal's attempts / round points, the recorded round and — for
+`first_correct` / `winner_takes_dj` — `nextDjId` are updated; `answer_vote_result` is emitted. Votes
+still open at the deadline are decided then and the result stays on screen 2.5 s before ROUND_COMPLETE.
 
 ## 5. Buzzer rules (buzzer-engine)
 

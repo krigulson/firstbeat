@@ -16,8 +16,10 @@ describe('matchArtist — single artist', () => {
     ['queen', 'bohemian', 'correct'],
     ['QUEEN!', 'bohemian', 'correct'],
     ['The Queen', 'bohemian', 'correct'],
-    ['Quen', 'bohemian', 'close'],
-    ['Queens', 'bohemian', 'close'],
+    ['Quen', 'bohemian', 'correct'], // one typo from five letters on
+    ['Queens', 'bohemian', 'correct'],
+    ['Qeen', 'bohemian', 'correct'],
+    ['Qn', 'bohemian', 'incorrect'],
     ['Madonna', 'bohemian', 'incorrect'],
     ['Beyonce', 'halo', 'correct'],
     ['Beyoncé', 'halo', 'correct'],
@@ -25,7 +27,7 @@ describe('matchArtist — single artist', () => {
     ['beyonce knowles', 'halo', 'correct'],
     ['Beyonce Knowels', 'halo', 'correct'],
     ['Adele', 'hello', 'correct'],
-    ['Adel', 'hello', 'close'],
+    ['Adel', 'hello', 'correct'],
     ['Beatles', 'beatles', 'correct'],
     ['the beatles', 'beatles', 'correct'],
     ['Beatels', 'beatles', 'correct'],
@@ -118,7 +120,7 @@ describe('matchArtist — Estonian names', () => {
     ['Tanel Padar ja The Sun', 'tanelPadar', 'correct'],
     ['tanel padar and the sun', 'tanelPadar', 'correct'],
     ['Tanel Padar + The Sun', 'tanelPadar', 'correct'],
-    ['Tanel Padar & Sun', 'tanelPadar', 'close'],
+    ['Tanel Padar & Sun', 'tanelPadar', 'correct'], // three letters missing in 19
     ['Tanel Padar', 'tanelPadar', 'close'], // band member alone
     ['The Sun', 'tanelPadar', 'incorrect'],
     ['Smilers', 'smilers', 'correct'],
@@ -134,7 +136,7 @@ describe('matchArtist — Estonian names', () => {
     ['Laura Põldvere', 'laura', 'correct'],
     ['Laura Poldvere', 'laura', 'correct'],
     ['Laura (Laura Põldvere)', 'laura', 'correct'],
-    ['Lara', 'laura', 'close'],
+    ['Lara', 'laura', 'correct'],
     ['Põldvere', 'laura', 'incorrect'],
   ])
 })

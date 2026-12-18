@@ -373,6 +373,7 @@ export class FakeEngine implements RoomEngine {
       dj: null,
       answer: null,
       myAttempts: [],
+      disputable: [],
     }
   }
 

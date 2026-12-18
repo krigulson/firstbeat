@@ -47,17 +47,24 @@ and the better of the two is used (`Padar Tanel` = `Tanel Padar`).
 |---|---|
 | Identical compact or sorted-token form | `correct` (similarity 1) |
 | Either side is purely numeric (`1999`) and they differ | `incorrect` |
-| Either side ≤ **4** characters and they differ | never `correct` (`Halo` vs `Hello` → `incorrect`, `Halo` vs `Hallo` → `close`) |
-| similarity ≥ **0.85** and ≤ **3** edits and the same numbers | `correct` |
-| similarity ≥ **0.70** | `close` |
+| Either side ≤ **3** characters and they differ | never `correct` |
+| At most the allowed typos for the longer length (below) and the same numbers | `correct` |
+| similarity ≥ **0.70** | `close` — the DJ decides, or the other players vote at the reveal (D-024) |
 | otherwise | `incorrect` |
 
-What this means in practice:
-- One typo needs at least 7 characters to count as `correct` (`Beyonse`, `Bohemian Rapsody`). Five- and
-  six-letter words with one typo are `close`.
-- Two typos need at least 14 characters, and three need at least 20.
+Allowed typos (D-024, friendlier for a party game):
+
+| Longer compact length | Typos still `correct` | Examples |
+|---|---|---|
+| ≤ 4 | 0 | `Halo` vs `Hola` → `close`; `Blur` vs `Blue` → `close` |
+| 5–9 | 1 | `Quen` → Queen, `Adel` → Adele, `Hallo` → Halo, `Beyonse` |
+| 10–15 | 2 | `Bohemian Rapsody` |
+| ≥ 16 | 3 | `Bohmian Rapsdy` |
+
 - Never more than 3 typos.
 - Differing numbers (`98 Luftballons`, `Summer of 68`) are `close` at best.
+- A featured artist or one member of a combined credit alone (`Jay-Z` for *Umbrella*, `Simon` for
+  *Simon & Garfunkel*) is `close` at best, so it goes to the DJ or the players' vote.
 
 The constants live in `MATCH_THRESHOLDS` (`src/similarity.ts`) and `TWO_DIGIT_YEAR_PIVOT` (`src/year.ts`).
 

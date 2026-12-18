@@ -93,7 +93,7 @@ describe('evaluateAnswer', () => {
   })
 
   it('passes through close verdicts for text criteria', () => {
-    const result = evaluateAnswer({ title: 'Hallo', artist: 'Jay-Z' }, KEYS.halo, {
+    const result = evaluateAnswer({ title: 'Hlao', artist: 'Jay-Z' }, KEYS.halo, {
       criteria: ['title', 'artist'],
       yearTolerance: 0,
     })

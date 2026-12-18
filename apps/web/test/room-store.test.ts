@@ -70,6 +70,7 @@ describe('room store — snapshots', () => {
           attempts: [],
           roundPoints: { p1: 15 },
           nextDjId: 'p1',
+          votes: [],
           endReason: 'all_resolved',
         },
       },

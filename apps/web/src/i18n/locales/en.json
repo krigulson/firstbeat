@@ -453,14 +453,15 @@
     "expected": "Correct",
     "accept": "Accept",
     "reject": "Reject",
-    "reviewTimeout": "Auto-rejects in {n} s",
+    "reviewTimeout": "If you don't decide within {n} s, the others vote at the end of the round",
     "correct": "Correct!",
     "incorrect": "Wrong",
     "notAttempted": "Skipped",
     "pointsAwarded": "+{n}",
     "penalty": "Penalty {n}",
     "speedBonus": "Speed bonus +{n}",
-    "resultFor": "{name} answered"
+    "resultFor": "{name} answered",
+    "awaitingVote": "Almost! The others vote at the end of the round"
   },
   "reveal": {
     "title": "The song was",
@@ -727,5 +728,20 @@
       "not_authorized": "Spotify isn't connected.",
       "error": "Couldn't load the playlists."
     }
+  },
+  "votes": {
+    "closeTitle": "Almost right: {name}",
+    "disputeTitle": "{name} says this was right",
+    "answered": "Answer ({criterion})",
+    "expected": "Correct",
+    "yes": "Right",
+    "no": "Wrong",
+    "othersVoting": "The others are voting…",
+    "ruleClose": "A tie or no votes = right",
+    "ruleDispute": "Right if more vote yes than no",
+    "accepted": "Counted as right (+{n}p)",
+    "rejected": "Stays wrong",
+    "disputeAsk": "Did the game get it wrong?",
+    "disputeButton": "{criterion}: “{text}” was right!"
   }
 }

@@ -32,6 +32,8 @@ export const TIMING = {
   answerResultMs: 2_500,
   /** ANSWER_VALIDATION: maximum time the DJ has to review an ambiguous answer. */
   djReviewTimeoutMs: 20_000,
+  /** TRACK_REVEAL: how long the players can vote on a near-miss or disputed answer (D-024). */
+  answerVoteMs: 12_000,
   /** Buzzer stays open this long after the clip ends. */
   buzzGraceAfterClipMs: 5_000,
   /** Minimum STEAL window, even if the clip already ended. */

@@ -28,6 +28,7 @@ import {
   submitAttempt,
   usableSuggestions,
 } from './round-flow'
+import { closeOpenVotesAtDeadline } from './votes'
 
 export type DeadlineKind = 'phase' | 'host_grace' | 'dj_grace' | 'play_start'
 
@@ -172,7 +173,8 @@ function onPhaseDeadline(ctx: Ctx, at: number): void {
       else afterValidation(ctx, at)
       return
     case 'TRACK_REVEAL':
-      enterRoundComplete(ctx, at)
+      // Open answer votes are decided first and shown briefly (D-024).
+      if (!closeOpenVotesAtDeadline(ctx, at)) enterRoundComplete(ctx, at)
       return
     case 'ROUND_COMPLETE':
       advanceAfterRound(ctx, at)

@@ -15,6 +15,7 @@ import {
   estimateClockOffset,
   type Ack,
   type AnswerInput,
+  type CriterionId,
   type ClientToServerEvents,
   type ClockSample,
   type CustomTrackInput,
@@ -477,6 +478,8 @@ export const useRoomStore = defineStore('room', () => {
   const actions = {
     updateSettings: (patch: RoomSettingsPatch) => run('room:updateSettings', [patch]),
     updateLiveSettings: (patch: LiveSettingsPatch) => run('room:updateLiveSettings', [patch]),
+    voteAnswer: (voteId: string, accept: boolean) => run('answer:vote', [{ voteId, accept }]),
+    disputeAnswer: (attemptId: string, criterion: CriterionId) => run('answer:dispute', [{ attemptId, criterion }]),
     updateProfile: (profile: PlayerProfileInput) => run('room:updateProfile', [profile]),
     kick: (playerId: string) => run('room:kick', [{ playerId }]),
     transferHost: (playerId: string) => run('room:transferHost', [{ playerId }]),

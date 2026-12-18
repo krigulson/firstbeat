@@ -28,6 +28,7 @@ import { clipDurationMs, controllerConnected, controllerKey, isRealAudio } from 
 import { connectedPlayers, findPlayer, isPlayerConnected, playersBySeat } from './players'
 import { offeredCriteria } from './round-flow'
 import { isRoundPhase } from './transitions'
+import { disputableFor } from './votes'
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
@@ -243,8 +244,13 @@ export function buildPrivateState(s: EngineState, playerId: string, now: number)
     myAttempts: round
       ? round.attempts
           .filter((a) => a.playerId === playerId && a.answer != null)
-          .map((a) => ({ attemptId: a.attemptId, answer: { ...a.answer } }))
+          .map((a) => ({
+            attemptId: a.attemptId,
+            answer: { ...a.answer },
+            awaitingVote: a.voteCandidates.map((c) => c.criterion),
+          }))
       : [],
+    disputable: disputableFor(s, playerId),
   }
 }
 

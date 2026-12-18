@@ -135,6 +135,11 @@ export interface AttemptRecord {
   /** Final verdicts once resolved; while reviewing, the verdicts of the non-pending criteria. */
   verdicts: Partial<Record<CriterionId, CriterionVerdict>>
   reviews: ReviewRecord[]
+  /**
+   * Near misses nobody reviewed (no DJ, DJ timed out / absent): rejected for now, voted on by the
+   * players at TRACK_REVEAL (D-024). Engine-internal until then.
+   */
+  voteCandidates: Array<{ criterion: CriterionId; submitted: string; expected: string }>
   points: number
   speedBonus: number
   penalty: number

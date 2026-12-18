@@ -6,7 +6,7 @@
 import { evaluateAnswer, type AnswerKey } from '@firstbeat/answer-engine'
 import { closeWindow, createBuzzerState, openWindow, type BuzzOutcome } from '@firstbeat/buzzer-engine'
 import { selectClipWindow } from '@firstbeat/music-intelligence'
-import { applyScoreDelta, computeAward, computeGameResults } from '@firstbeat/scoring-engine'
+import { applyScoreDelta, computeAward, computeGameResults, type RoundRecord } from '@firstbeat/scoring-engine'
 import {
   AUTO_DJ_ID,
   enabledCriteria,
@@ -47,6 +47,7 @@ import {
 } from './playback'
 import { connectedPlayers, currentRanks, findPlayer, isPlayerConnected, playersBySeat } from './players'
 import { PLAYING_PHASES, isOneOf } from './transitions'
+import { openNearMissVotes } from './votes'
 
 // ───────────────────────────── helpers ─────────────────────────────
 
@@ -119,16 +120,15 @@ function sanitizeAnswer(answer: AnswerInput, criteria: readonly CriterionId[]): 
   return out
 }
 
-function pointsByPlayer(attempts: readonly AttemptRecord[]): Record<string, number> {
+export function pointsByPlayer(attempts: readonly AttemptRecord[]): Record<string, number> {
   const out: Record<string, number> = {}
   for (const a of attempts) out[a.playerId] = (out[a.playerId] ?? 0) + a.points
   return out
 }
 
-function recordRound(s: EngineState, round: RoundState): void {
-  if (round.recorded || !s.game) return
+function roundRecord(round: RoundState): RoundRecord {
   const resolved = round.attempts.filter((a) => a.status === 'resolved')
-  s.game.rounds.push({
+  return {
     roundNumber: round.number,
     djId: round.djId,
     attempts: resolved.map((a) => ({
@@ -139,7 +139,12 @@ function recordRound(s: EngineState, round: RoundState): void {
       points: a.points,
     })),
     roundPoints: pointsByPlayer(resolved),
-  })
+  }
+}
+
+function recordRound(s: EngineState, round: RoundState): void {
+  if (round.recorded || !s.game) return
+  s.game.rounds.push(roundRecord(round))
   round.recorded = true
 }
 
@@ -508,6 +513,7 @@ export function acceptBuzz(
     status: 'locked',
     verdicts: {},
     reviews: [],
+    voteCandidates: [],
     points: 0,
     speedBonus: 0,
     penalty: 0,
@@ -568,7 +574,9 @@ export function submitAttempt(ctx: Ctx, answer: AnswerInput, at: number): void {
         decidedBy: null,
       })
     } else {
-      verdicts[criterion] = 'incorrect' // ambiguous answers are rejected without a reviewer
+      // Nobody can review it now: rejected for the moment, the other players vote at the reveal.
+      verdicts[criterion] = 'incorrect'
+      attempt.voteCandidates.push({ criterion, submitted: evaluation.submitted, expected: evaluation.expected })
     }
   }
   attempt.verdicts = verdicts
@@ -607,6 +615,10 @@ export function rejectPendingReviews(
     if (review.decision === null) {
       review.decision = 'rejected'
       review.decidedBy = decidedBy
+      // The DJ did not decide: the players vote at the reveal (not when the answerer left).
+      if (decidedBy !== 'player_left') {
+        attempt.voteCandidates.push({ criterion: review.criterion, submitted: review.submitted, expected: review.expected })
+      }
     }
   }
   finalizeAttempt(ctx, at)
@@ -718,35 +730,52 @@ export function enterReveal(ctx: Ctx, endReason: RevealInfo['endReason'], at: nu
   round.activeBuzz = null
   round.resumePoint = null
   const roundPoints = pointsByPlayer(round.attempts)
-  const isLastRound = round.number >= s.settings.rounds
-  const nextDjId = isLastRound || s.settings.djMode === 'auto'
-    ? null
-    : chooseNextDj({
-        rule: s.settings.djRotation,
-        currentDjId: round.djId,
-        currentDjSeat: round.djSeat,
-        players: rotationPlayers(s),
-        attempts: round.attempts.map((a) => ({ playerId: a.playerId, acceptedAt: a.acceptedAt, verdicts: a.verdicts })),
-        roundPoints,
-        rng: ctx.deps.rng,
-      })
   round.reveal = {
     track: toRevealedTrack(track),
     clip: round.clip ? { ...round.clip } : null,
-    attempts: round.attempts.map((a) => ({
-      playerId: a.playerId,
-      answer: { ...(a.answer ?? {}) },
-      verdicts: { ...a.verdicts },
-      points: a.points,
-    })),
+    attempts: revealAttempts(round),
     roundPoints,
-    nextDjId,
+    nextDjId: decideNextDj(ctx, round, roundPoints),
+    votes: [],
     endReason,
   }
   addPlayed(s, track.id)
   recordRound(s, round)
   setPhase(ctx, 'TRACK_REVEAL', at, at + ctx.deps.timing.trackRevealMs)
   emitEvent(ctx, { type: 'round_revealed', roundNumber: round.number })
+  openNearMissVotes(ctx, at)
+}
+
+export function revealAttempts(round: RoundState): RevealInfo['attempts'] {
+  return round.attempts.map((a) => ({
+    attemptId: a.attemptId,
+    playerId: a.playerId,
+    answer: { ...(a.answer ?? {}) },
+    verdicts: { ...a.verdicts },
+    points: a.points,
+  }))
+}
+
+/** The next DJ, chosen from this round's outcome (null after the last round and with Auto DJ). */
+export function decideNextDj(ctx: Ctx, round: RoundState, roundPoints: Record<string, number>): string | null {
+  const s = ctx.s
+  if (round.number >= s.settings.rounds || s.settings.djMode === 'auto') return null
+  return chooseNextDj({
+    rule: s.settings.djRotation,
+    currentDjId: round.djId,
+    currentDjSeat: round.djSeat,
+    players: rotationPlayers(s),
+    attempts: round.attempts.map((a) => ({ playerId: a.playerId, acceptedAt: a.acceptedAt, verdicts: a.verdicts })),
+    roundPoints,
+    rng: ctx.deps.rng,
+  })
+}
+
+/** Updates the recorded round after a vote changed its verdicts / points. */
+export function rerecordRound(s: EngineState, round: RoundState): void {
+  const records = s.game?.rounds
+  const index = records?.findIndex((r) => r.roundNumber === round.number) ?? -1
+  if (records && index >= 0) records[index] = roundRecord(round)
 }
 
 export function enterRoundComplete(ctx: Ctx, at: number): void {

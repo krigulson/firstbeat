@@ -8,16 +8,19 @@ import AppPill from '@/design-system/components/AppPill.vue'
 import PlayerAvatar from '@/design-system/components/PlayerAvatar.vue'
 import { playerById } from '@/lib/game'
 import { useRoomStore } from '@/stores/room'
+import AnswerVotes from './AnswerVotes.vue'
 import ManualPlaybackPanel from './ManualPlaybackPanel.vue'
 import TrackArt from './TrackArt.vue'
 
-withDefaults(defineProps<{ size?: 'md' | 'lg' }>(), { size: 'md' })
+const props = withDefaults(defineProps<{ size?: 'md' | 'lg' }>(), { size: 'md' })
 
 const room = useRoomStore()
 const { t } = useI18n()
 const reveal = computed(() => room.round?.reveal ?? null)
 const track = computed(() => reveal.value?.track ?? null)
 const nextDj = computed(() => playerById(room.publicState, reveal.value?.nextDjId))
+// On the TV the vote cards need room: a smaller cover while votes are shown.
+const artSize = computed(() => (props.size === 'lg' ? ((reveal.value?.votes.length ?? 0) > 0 ? 150 : 260) : 168))
 const isManualDj = computed(() => room.publicState?.settings.playbackMode === 'manual' && room.isDj)
 const scorers = computed(() =>
   Object.entries(reveal.value?.roundPoints ?? {})
@@ -41,7 +44,7 @@ const attempts = computed(() =>
     <div class="fb-reveal__hero">
       <p class="fb-eyebrow">{{ t('reveal.title') }}</p>
       <div class="fb-reveal__art">
-        <TrackArt :url="track.artworkUrl" :seed="track.title + track.artists.join()" :size="size === 'lg' ? 260 : 168" :alt="t('reveal.artworkAlt')" />
+        <TrackArt :url="track.artworkUrl" :seed="track.title + track.artists.join()" :size="artSize" :alt="t('reveal.artworkAlt')" />
       </div>
       <h1 class="fb-reveal__song">{{ track.title }}</h1>
       <p class="fb-reveal__artist">{{ track.artists.join(', ') }}</p>
@@ -57,6 +60,8 @@ const attempts = computed(() =>
       </a>
       <p class="fb-reveal__reason">{{ t(`reveal.endReason.${reveal.endReason}`) }}</p>
     </div>
+
+    <AnswerVotes :readonly="props.size === 'lg' || room.isSpectator" :wide="props.size === 'lg'" />
 
     <AppCard padding="md" class="fb-reveal__card">
       <h2 class="fb-reveal__h">{{ t('reveal.roundPoints') }}</h2>

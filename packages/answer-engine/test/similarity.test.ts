@@ -47,9 +47,12 @@ describe('similarity', () => {
 describe('compareForms thresholds', () => {
   it('documents the thresholds', () => {
     expect(MATCH_THRESHOLDS).toEqual({
-      shortMaxLength: 4,
-      correctMinSimilarity: 0.85,
-      correctMaxEdits: 3,
+      shortMaxLength: 3,
+      correctEdits: [
+        { minLength: 16, edits: 3 },
+        { minLength: 10, edits: 2 },
+        { minLength: 5, edits: 1 },
+      ],
       closeMinSimilarity: 0.7,
     })
   })
@@ -57,14 +60,17 @@ describe('compareForms thresholds', () => {
   it.each([
     // [input, variant, verdict]
     ['abcdefg', 'abcdefg', 'correct'],
-    ['abcdefg', 'abcdefh', 'correct'], // 7 chars, 1 edit → 0.857
-    ['abcdef', 'abcdeg', 'close'], // 6 chars, 1 edit → 0.833
-    ['abcde', 'abcdf', 'close'], // 5 chars, 1 edit → 0.8
-    ['abcd', 'abce', 'close'], // short: 1 edit → 0.75
-    ['abcd', 'abef', 'incorrect'], // short: 2 edits → 0.5
-    ['abcdefghij', 'abcdefghxy', 'close'], // 10 chars, 2 edits → 0.8
-    ['abcdefghijklmn', 'abcdefghijklxy', 'correct'], // 14 chars, 2 edits → 0.857
-    ['abcdefghijklmnopqrstu', 'abcdefghijklmnopqrxyz', 'correct'], // 21 chars, 3 edits
+    ['abcdefg', 'abcdefh', 'correct'], // 7 chars, 1 edit
+    ['abcdef', 'abcdeg', 'correct'], // 6 chars, 1 edit
+    ['abcde', 'abcdf', 'correct'], // 5 chars, 1 edit
+    ['abcd', 'abcde', 'correct'], // 4 typed for 5: one missing letter ("Quen")
+    ['abcd', 'abce', 'close'], // 4 chars: only exact is correct → 0.75
+    ['abcd', 'abef', 'incorrect'], // 4 chars, 2 edits → 0.5
+    ['abc', 'abcd', 'close'], // 3 typed: short, never correct unless identical
+    ['abcdefgh', 'abcdefxy', 'close'], // 8 chars, 2 edits → 0.75
+    ['abcdefghij', 'abcdefghxy', 'correct'], // 10 chars, 2 edits
+    ['abcdefghijklmno', 'abcdefghijklxyz', 'close'], // 15 chars, 3 edits → 0.8
+    ['abcdefghijklmnop', 'abcdefghijklmxyz', 'correct'], // 16 chars, 3 edits
     ['abcdefghijklmnopqrstuvwxyzabcd', 'abcdefghijklmnopqrstuvwxyzwxyz', 'close'], // 30 chars, 4 edits: > max edits
     ['abc', 'xyz', 'incorrect'],
     ['tanel padar', 'padar tanel', 'correct'], // word order

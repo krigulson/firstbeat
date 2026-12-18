@@ -40,6 +40,7 @@ export function privateState(overrides: Partial<PrivatePlayerState> = {}): Priva
     dj: null,
     answer: null,
     myAttempts: [],
+    disputable: [],
     ...overrides,
   }
 }

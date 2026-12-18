@@ -71,15 +71,17 @@ function reveal(): RevealInfo {
     clip: { startMs: 61_000, durationMs: 15_000, strategy: 'random_window' },
     attempts: [
       {
+        attemptId: 'a1',
         playerId: 'p2',
         answer: { title: "Hips Don't Lie", artist: 'Shakira', year: '2005' },
         verdicts: { title: 'correct', artist: 'correct', year: 'incorrect' },
         points: 15,
       },
-      { playerId: 'p4', answer: { year: '2007' }, verdicts: { year: 'incorrect' }, points: 0 },
+      { attemptId: 'a2', playerId: 'p4', answer: { year: '2007' }, verdicts: { year: 'incorrect' }, points: 0 },
     ],
     roundPoints: { p2: 15 },
     nextDjId: 'p2',
+    votes: [],
     endReason: 'time_expired',
   }
 }
@@ -166,6 +168,7 @@ function build(b: Build): { public: PublicRoomState; private: PrivatePlayerState
         dj: null,
         answer: null,
         myAttempts: [],
+        disputable: [],
         ...b.priv,
       }
     : null
@@ -358,7 +361,7 @@ export function buildFixtures(now: number): Fixture[] {
           { id: 'year', points: 5, status: 'open', awardedTo: null },
         ],
       },
-      priv: { myAttempts: [{ attemptId: 'a1', answer: { title: "Hips Don't Lie", artist: 'Shakira', year: '2005' } }] },
+      priv: { myAttempts: [{ attemptId: 'a1', answer: { title: "Hips Don't Lie", artist: 'Shakira', year: '2005' }, awaitingVote: [] }] },
     }),
   )
   phone(
@@ -389,6 +392,22 @@ export function buildFixtures(now: number): Fixture[] {
   // ── Reveal / leaderboard / results ──
   const revealRound: Partial<PublicRound> = { reveal: reveal(), attempts: [doneAttempt], playback: { mode: 'manual', status: 'stopped', positionMs: 15_000, updatedAt: now, isRealAudio: true, errorCode: null } }
   phone('reveal', 'Track reveal', build({ now, phase: 'TRACK_REVEAL', meId: 'p2', deadlineIn: 7_000, round: revealRound, scores: { p2: 55 } }))
+  const voteRound: Partial<PublicRound> = {
+    ...revealRound,
+    reveal: {
+      ...reveal(),
+      votes: [
+        { voteId: 'v1', attemptId: 'a2', playerId: 'p4', criterion: 'artist', submitted: 'Shakra', expected: 'Shakira, Wyclef Jean', kind: 'close', yesBy: ['p3'], noBy: [], result: 'open', points: 0 },
+        { voteId: 'v2', attemptId: 'a1', playerId: 'p2', criterion: 'year', submitted: '2005', expected: '2006', kind: 'dispute', yesBy: [], noBy: ['p5', 'p6'], result: 'rejected', points: 0 },
+      ],
+    },
+  }
+  phone('reveal-vote', 'Track reveal — players vote', build({ now, phase: 'TRACK_REVEAL', meId: 'p5', deadlineIn: 9_000, round: voteRound, scores: { p2: 55 } }))
+  phone(
+    'reveal-dispute',
+    'Track reveal — dispute my answer',
+    build({ now, phase: 'TRACK_REVEAL', meId: 'p2', deadlineIn: 7_000, round: revealRound, scores: { p2: 55 }, priv: { disputable: [{ attemptId: 'a1', criterion: 'year' }] } }),
+  )
   phone('round-complete', 'Round complete leaderboard', build({ now, phase: 'ROUND_COMPLETE', meId: 'p2', deadlineIn: 4_500, round: revealRound, scores: { p2: 55 } }))
   const results = {
     gameNumber: 1,
@@ -430,6 +449,7 @@ export function buildFixtures(now: number): Fixture[] {
   tv('tv-listening', 'TV — listening (concept)', build({ now, phase: 'LISTENING', meId: null, deadlineIn: 13_000, round: listeningRound(now) }))
   tv('tv-answering', 'TV — answering', build({ now, phase: 'ANSWERING', meId: null, deadlineIn: 11_000, round: answerRound }))
   tv('tv-validation', 'TV — answer result', build({ now, phase: 'ANSWER_VALIDATION', meId: null, deadlineIn: 2_000, round: { ...answerRound, attempts: [doneAttempt] } }))
+  tv('tv-reveal-vote', 'TV — reveal with a vote', build({ now, phase: 'TRACK_REVEAL', meId: null, deadlineIn: 9_000, round: voteRound, scores: { p2: 55 } }))
   tv('tv-reveal', 'TV — reveal', build({ now, phase: 'TRACK_REVEAL', meId: null, deadlineIn: 7_000, round: revealRound, scores: { p2: 55 } }))
   tv('tv-round-complete', 'TV — round complete', build({ now, phase: 'ROUND_COMPLETE', meId: null, deadlineIn: 4_500, round: revealRound, scores: { p2: 55 } }), { lastReveal })
   tv('tv-final', 'TV — podium', build({ now, phase: 'GAME_COMPLETE', meId: null, round: null, scores: finalScores, extra: { results } }))

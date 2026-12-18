@@ -105,6 +105,8 @@ describe('command phase table → INVALID_PHASE', () => {
       'TRANSFER_HOST',
       'UPDATE_SETTINGS',
       'UPDATE_LIVE_SETTINGS',
+      'VOTE_ANSWER',
+      'DISPUTE_ANSWER',
       'SET_PLAYBACK_CONTROLLER',
       'PROVIDER_STATUS',
       'START_GAME',

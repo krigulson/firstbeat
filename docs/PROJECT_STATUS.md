@@ -40,6 +40,8 @@ _Last updated: 2026-12-14 (Phase 5 complete — initial release candidate)_
 | Estonian quick sub-categories | ✅ (D-023) | Browser-checked |
 | Silent clip cue-in (no audible jump) | 🧪 (D-024) | Unit tests with a fake Spotify; not yet heard with the real desktop app |
 | Host changes timing mid-game | ✅ (D-024) | Engine + server tests |
+| Friendlier typo matching | ✅ (D-024) | Answer-engine tests (414) |
+| Players vote on near misses / disputes at the reveal | ✅ (D-024) | Engine (13 tests) + server socket test; phone/TV vote cards typechecked, not yet tried by real players |
 | Server | ✅ | Fastify REST + Socket.IO, sessions (hashed tokens), runtimes, playback routing, per-IP caps, lookup throttle, trusted-proxy rules, CSP, in-memory + Postgres — 103 tests |
 | Web app | ✅ | Vue 3 PWA, ~30 design-system components, all screens per phase × role, TV mode, demo synth, manual DJ prompts, et/en — 61 tests |
 | E2E | ✅ | 28 Playwright specs incl. simultaneous buzz, steal, winner-takes-DJ, reconnect, play again, TV privacy, small phones, i18n |

@@ -369,7 +369,7 @@ export function correctAnswer(track: Track): AnswerInput {
 }
 
 /** Ambiguous ("close") spelling of makeTrack(0)'s title 'Bohemian Rhapsody'. */
-export const CLOSE_TITLE = 'Bohemyan Rapsodi'
+export const CLOSE_TITLE = 'Bohemyan Rapsodee'
 
 export function keyOf(track: Track): AnswerKey {
   return {

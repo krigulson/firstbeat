@@ -21,6 +21,8 @@ import {
   resolveTiming,
   type PrivatePlayerState,
   type PublicRoomState,
+  type RevealAttempt,
+  type RevealInfo,
   type SpectatorState,
   type Track,
 } from '@firstbeat/shared'
@@ -36,7 +38,7 @@ import type {
   RoomEngine,
 } from './contract'
 import { EngineError, type Ctx, type EngineDeps } from './context'
-import { SNAPSHOT_SCHEMA_VERSION, type EngineState } from './model'
+import { SNAPSHOT_SCHEMA_VERSION, type AttemptRecord, type EngineState } from './model'
 import { findPlayer } from './players'
 import { earliestDeadline, pendingDeadlines, processDeadline, processingFloor, type PendingDeadline } from './timers'
 import { isRoundPhase } from './transitions'
@@ -296,6 +298,15 @@ function normalizeState(s: EngineState): void {
   round.suggestionsRequestId ??= null
   round.autoTrackRequestId ??= null
   round.pendingAutoReply ??= null
+  for (const attempt of (round.attempts ?? []) as Array<Partial<AttemptRecord>>) attempt.voteCandidates ??= []
+  const reveal = round.reveal as (Partial<RevealInfo> & Record<string, unknown>) | null | undefined
+  if (reveal) {
+    reveal.votes ??= []
+    for (const [i, a] of (reveal.attempts ?? []).entries()) {
+      const partial = a as Partial<RevealAttempt>
+      partial.attemptId ??= round.attempts?.[i]?.attemptId ?? `restored-${i}`
+    }
+  }
   const buzzer = round.buzzer as unknown as Record<string, unknown> | undefined
   if (buzzer) {
     // Older snapshots kept an unbounded ledger keyed by buzzId: drop it (bookkeeping only).

@@ -33,7 +33,8 @@ const verdictRows = computed(() => {
   return CRITERION_IDS.filter((c): c is CriterionId => a.verdicts[c] != null).map((c) => {
     const verdict = a.verdicts[c]!
     const points = verdict === 'correct' ? (room.round?.criteria.find((x) => x.id === c)?.points ?? 0) : 0
-    return { id: c, verdict, points, text: myAnswer.value?.[c] ?? null }
+    const awaitingVote = isMe.value && (room.privateState?.myAttempts.at(-1)?.awaitingVote ?? []).includes(c)
+    return { id: c, verdict, points, text: myAnswer.value?.[c] ?? null, awaitingVote }
   })
 })
 const anyCorrect = computed(() => verdictRows.value.some((r) => r.verdict === 'correct'))
@@ -120,9 +121,11 @@ function reviewPlayer(id: string) {
               {{
                 row.verdict === 'correct'
                   ? t('validation.correct')
-                  : row.verdict === 'incorrect'
-                    ? t('validation.incorrect')
-                    : t('validation.notAttempted')
+                  : row.awaitingVote
+                    ? t('validation.awaitingVote')
+                    : row.verdict === 'incorrect'
+                      ? t('validation.incorrect')
+                      : t('validation.notAttempted')
               }}
             </span>
           </li>

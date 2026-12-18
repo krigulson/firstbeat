@@ -64,7 +64,7 @@ describe('privacy invariants (§9)', () => {
     expect(h.priv(b!).answer).toBeNull()
     expect(h.priv(h.dj()).answer).toBeNull()
     h.submit(a!, { title: 'my secret guess' })
-    expect(h.priv(a!).myAttempts).toEqual([{ attemptId: expect.any(String), answer: { title: 'my secret guess' } }])
+    expect(h.priv(a!).myAttempts).toEqual([{ attemptId: expect.any(String), answer: { title: 'my secret guess' }, awaitingVote: [] }])
     expect(h.priv(b!).myAttempts).toEqual([])
     for (const id of h.nonDj()) {
       const json = JSON.stringify(h.priv(id))

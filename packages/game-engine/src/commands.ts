@@ -49,6 +49,7 @@ import {
 } from './round-flow'
 import { pauseGame, resumeFromPause, resumeFromRecovery } from './suspension'
 import { COMMAND_PHASES, SKIPPABLE_PHASES, isOneOf, isRoundPhase, type CommandType } from './transitions'
+import { castVote, disputeAnswer } from './votes'
 import { startBlockers } from './views'
 
 export type { Rejection }
@@ -224,6 +225,16 @@ export function dispatch(ctx: Ctx, cmd: EngineCommand, now: number): DispatchOut
       s.settings = next
       return
     }
+    case 'VOTE_ANSWER':
+      requirePlayer(s, cmd.by)
+      requirePhase(ctx, cmd.type)
+      castVote(ctx, cmd.by, cmd.voteId, cmd.accept, now)
+      return
+    case 'DISPUTE_ANSWER':
+      requirePlayer(s, cmd.by)
+      requirePhase(ctx, cmd.type)
+      disputeAnswer(ctx, cmd.by, cmd.attemptId, cmd.criterion, now)
+      return
     case 'SET_PLAYBACK_CONTROLLER': {
       requireHost(s, cmd.by)
       requirePhase(ctx, cmd.type)

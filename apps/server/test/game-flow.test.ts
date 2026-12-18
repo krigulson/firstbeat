@@ -103,6 +103,50 @@ describe.skipIf(!ENGINE_READY)('Gameplay with the real engine', () => {
     expect(next.round!.criteria.filter((c) => c.status === 'awarded').every((c) => c.awardedTo === guesser!.id)).toBe(true)
   })
 
+  it('players vote on a near miss and dispute a wrong answer at the reveal (D-024)', async () => {
+    const h = await game({ playerCount: 3, settings: { stealingEnabled: false, validationMode: 'automatic' } })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const track = await selectFirst(h, dj)
+    await toListening(h)
+    const [guesser, other] = nonDj(h, dj)
+    expect((await buzz(guesser!)).ok).toBe(true)
+    // Four typos in a long title: a near miss, not automatically right.
+    const nearMiss = `${track.title}xxxx`
+    await answer(h, guesser!, { title: nearMiss, artist: 'nobody at all' })
+    // Nobody else sees the typed text before the reveal.
+    expect(JSON.stringify(other!.state)).not.toContain(nearMiss)
+    const reveal = await afterResult(h)
+    expect(reveal.phase).toBe('TRACK_REVEAL')
+    const [vote] = reveal.round!.reveal!.votes
+    expect(vote).toMatchObject({ kind: 'close', criterion: 'title', submitted: nearMiss, result: 'open' })
+
+    expect(await guesser!.request('answer:vote', { voteId: vote!.voteId, accept: true })).toMatchObject({
+      ok: false,
+      error: { code: 'NOT_ELIGIBLE' },
+    })
+    expect(await other!.request('answer:vote', { voteId: vote!.voteId, accept: 'yes' } as never)).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD' },
+    })
+    expect(await other!.request('answer:vote', { voteId: vote!.voteId, accept: true })).toEqual({ ok: true })
+    expect(await dj.request('answer:vote', { voteId: vote!.voteId, accept: true })).toEqual({ ok: true })
+    const decided = await h.host.waitForState((st) => st.round?.reveal?.votes[0]?.result === 'accepted', 'vote accepted')
+    expect(decided.players.find((p) => p.id === guesser!.id)!.score).toBe(10)
+
+    // The wrong artist can be disputed once, by the answerer only.
+    const priv = await guesser!.waitForPrivate((p) => p.disputable.length > 0, 'disputable')
+    const [d] = priv.disputable
+    expect(d!.criterion).toBe('artist')
+    expect(await other!.request('answer:dispute', { attemptId: d!.attemptId, criterion: 'artist' })).toMatchObject({
+      ok: false,
+      error: { code: 'NOT_ELIGIBLE' },
+    })
+    expect(await guesser!.request('answer:dispute', { attemptId: d!.attemptId, criterion: 'artist' })).toEqual({ ok: true })
+    const disputed = await h.host.waitForState((st) => (st.round?.reveal?.votes.length ?? 0) === 2, 'dispute opened')
+    expect(disputed.round!.reveal!.votes[1]).toMatchObject({ kind: 'dispute', criterion: 'artist', submitted: 'nobody at all' })
+  })
+
   it('scores an incorrect answer with zero points and verdicts', async () => {
     const h = await game({ playerCount: 2, settings: { stealingEnabled: false } })
     await startGame(h)

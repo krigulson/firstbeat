@@ -453,14 +453,15 @@
     "expected": "Õige",
     "accept": "Kinnita",
     "reject": "Lükka tagasi",
-    "reviewTimeout": "Lükatakse automaatselt tagasi {n} s pärast",
+    "reviewTimeout": "Kui sa ei otsusta {n} s jooksul, hääletavad vooru lõpus teised",
     "correct": "Õige!",
     "incorrect": "Vale",
     "notAttempted": "Vastamata",
     "pointsAwarded": "+{n}",
     "penalty": "Karistus {n}",
     "speedBonus": "Kiirusboonus +{n}",
-    "resultFor": "{name} vastas"
+    "resultFor": "{name} vastas",
+    "awaitingVote": "Peaaegu! Teised hääletavad vooru lõpus"
   },
   "reveal": {
     "title": "Lugu oli",
@@ -727,5 +728,20 @@
       "not_authorized": "Spotify pole ühendatud.",
       "error": "Playliste ei õnnestunud laadida."
     }
+  },
+  "votes": {
+    "closeTitle": "Peaaegu õige: {name}",
+    "disputeTitle": "{name} ütleb, et see oli õige",
+    "answered": "Vastus ({criterion})",
+    "expected": "Õige",
+    "yes": "Õige",
+    "no": "Vale",
+    "othersVoting": "Teised hääletavad…",
+    "ruleClose": "Viik või vaikus = õige",
+    "ruleDispute": "Õigeks, kui poolt on rohkem kui vastu",
+    "accepted": "Loeti õigeks (+{n}p)",
+    "rejected": "Jäi valeks",
+    "disputeAsk": "Kas mäng eksis?",
+    "disputeButton": "{criterion}: „{text}“ oli õige!"
   }
 }

@@ -15,6 +15,8 @@ import {
   playerProfileSchema,
   roomSettingsPatchSchema,
   liveSettingsPatchSchema,
+  answerVoteSchema,
+  answerDisputeSchema,
   setPlaybackControllerSchema,
   transferHostSchema,
 } from '@firstbeat/shared'
@@ -243,6 +245,19 @@ export function attachSocketGateway(io: GameServer, options: GatewayOptions): vo
       roles: 'player',
       handle: ({ room: r, participantId }, p) =>
         r.dispatchOrThrow({ type: 'REVIEW_DECISION', by: participantId, reviewId: p.reviewId, accept: p.accept }),
+    })
+
+    on('answer:vote', {
+      schema: answerVoteSchema,
+      roles: 'player',
+      handle: ({ room: r, participantId }, p) =>
+        r.dispatchOrThrow({ type: 'VOTE_ANSWER', by: participantId, voteId: p.voteId, accept: p.accept }),
+    })
+    on('answer:dispute', {
+      schema: answerDisputeSchema,
+      roles: 'player',
+      handle: ({ room: r, participantId }, p) =>
+        r.dispatchOrThrow({ type: 'DISPUTE_ANSWER', by: participantId, attemptId: p.attemptId, criterion: p.criterion }),
     })
 
     // ── buzzer / answers ──

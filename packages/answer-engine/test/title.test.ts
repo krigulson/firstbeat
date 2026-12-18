@@ -82,7 +82,7 @@ describe('matchTitle — Estonian titles', () => {
     ['Meil on aega veel', 'pohjaTallinn', 'correct'],
     ['meil on aega', 'pohjaTallinn', 'close'],
     ['Kuula', 'ottLepland', 'correct'],
-    ['Kuulа', 'ottLepland', 'close'], // Cyrillic "а" — one substitution in a short word
+    ['Kuulа', 'ottLepland', 'correct'], // Cyrillic "а" — one substitution in five letters
     ['Kuulsuse narr', 'tanelPadar', 'correct'],
     ['Kuulsuse nar', 'tanelPadar', 'correct'],
   ])
@@ -94,7 +94,7 @@ describe('matchTitle — typos (longer strings)', () => {
     ['Bohemain Rhapsody', 'bohemian', 'correct'], // transposition
     ['Bohemian Rhapsdy', 'bohemian', 'correct'],
     ['Bohemina Rapsody', 'bohemian', 'correct'], // 2 edits in 16 chars
-    ['Bohmian Rapsdy', 'bohemian', 'close'], // 3 edits in 16 chars
+    ['Bohmian Rapsdy', 'bohemian', 'correct'], // 3 edits in 16 chars
     ['Dont Stop Me Nw', 'dontStop', 'correct'],
     ['Losing My Relijion', 'rem', 'correct'],
     ['Umbrela', 'umbrella', 'correct'],
@@ -105,19 +105,19 @@ describe('matchTitle — typos (longer strings)', () => {
 describe('matchTitle — short strings must match exactly', () => {
   check([
     ['Hello', 'halo', 'incorrect'],
-    ['Hallo', 'halo', 'close'],
+    ['Hallo', 'halo', 'correct'], // one typo from five letters on
     ['Hal', 'halo', 'close'],
     ['Hola', 'halo', 'incorrect'],
     ['Halo', 'hello', 'incorrect'],
-    ['Helo', 'hello', 'close'],
-    ['Hellow', 'hello', 'close'],
+    ['Helo', 'hello', 'correct'],
+    ['Hellow', 'hello', 'correct'],
     ['1998', 'prince', 'incorrect'],
-    ['Kula', 'ottLepland', 'close'],
-    ['Kuul', 'ottLepland', 'close'],
+    ['Kula', 'ottLepland', 'correct'],
+    ['Kuul', 'ottLepland', 'correct'],
   ])
 
   it('never accepts a different short word, whatever the similarity', () => {
-    for (const input of ['Halp', 'Hal0', 'Haloo', 'Ahlo', 'Hlao']) {
+    for (const input of ['Halp', 'Hal0', 'Hola', 'Ahlo', 'Hlao']) {
       expect(matchTitle(input, KEYS.halo).verdict).not.toBe('correct')
     }
   })
