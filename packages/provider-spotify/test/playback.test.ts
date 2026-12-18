@@ -247,6 +247,66 @@ describe('Spotify playback session', () => {
     expect(ctx.fake.calledWith('PUT', `${API}/me/player/seek`)).toHaveLength(0)
   })
 
+  it('cues the clip silently during prepare (volume 0, seek, pause, volume back) and then only resumes', async () => {
+    const ctx = setup()
+    const mac = { id: 'dev-mac', name: 'MacBook', is_active: true, is_restricted: false, type: 'Computer', supports_volume: true, volume_percent: 65 }
+    ctx.fake.on('GET', `${API}/me/player/devices`, () => devices(mac))
+    ctx.fake.on('PUT', `${API}/me/player/volume`, () => noContent())
+    ctx.fake.on('PUT', `${API}/me/player/play`, () => noContent())
+    ctx.fake.on('PUT', `${API}/me/player/seek`, () => noContent())
+    ctx.fake.on('PUT', `${API}/me/player/pause`, () => noContent())
+    ctx.fake.on(
+      'GET',
+      `${API}/me/player`,
+      () => player(true, 300), // the desktop app ignored position_ms (silent: volume is 0)
+      () => player(false, 60_000), // paused at the clip
+    )
+    await ctx.session.prepare('c1', 1, TRACK, CLIP)
+    expect(ctx.reports).toEqual([{ commandId: 'c1', roundNumber: 1, status: 'ready' }])
+    const steps = ctx.fake.calls.map((c) => `${c.method} ${c.url.pathname.replace('/v1/me/player', '')}${c.url.searchParams.get('volume_percent') ? `=${c.url.searchParams.get('volume_percent')}` : ''}`)
+    expect(steps).toEqual(['GET /devices', 'PUT /volume=0', 'PUT /play', 'GET ', 'PUT /seek', 'PUT /pause', 'GET ', 'PUT /volume=65'])
+
+    // The synchronized start only resumes (no uris): nothing restarts from 0:00, no audible jump.
+    ctx.fake.calls.length = 0
+    ctx.fake.on('GET', `${API}/me/player`, () => player(false, 60_000), () => player(true, 60_100))
+    await ctx.session.play('c2', 1, ctx.clock.time + 400, 0)
+    const play = ctx.fake.calledWith('PUT', `${API}/me/player/play`)
+    expect(play).toHaveLength(1)
+    expect(play[0]!.body).toBeNull()
+    expect(ctx.fake.calledWith('PUT', `${API}/me/player/seek`)).toHaveLength(0)
+    expect(ctx.reports.at(-1)).toEqual({ commandId: 'c2', roundNumber: 1, status: 'playing', positionMs: 100 })
+  })
+
+  it('restores the volume even when the pre-roll fails, and then plays the normal way', async () => {
+    const ctx = setup()
+    const mac = { id: 'dev-mac', name: 'MacBook', is_active: true, is_restricted: false, supports_volume: true, volume_percent: 40 }
+    ctx.fake.on('GET', `${API}/me/player/devices`, () => devices(mac))
+    ctx.fake.on('PUT', `${API}/me/player/volume`, () => noContent())
+    ctx.fake.on('PUT', `${API}/me/player/play`, () => json(502, { error: { status: 502, message: 'Bad gateway' } }))
+    ctx.fake.on('PUT', `${API}/me/player/pause`, () => noContent())
+    await ctx.session.prepare('c1', 1, TRACK, CLIP)
+    expect(ctx.reports).toEqual([{ commandId: 'c1', roundNumber: 1, status: 'ready' }])
+    const volumes = ctx.fake.calledWith('PUT', `${API}/me/player/volume`).map((c) => c.url.searchParams.get('volume_percent'))
+    expect(volumes).toEqual(['0', '40'])
+  })
+
+  it('resumes a clip paused mid-way (buzz) from the same spot instead of restarting the track', async () => {
+    const ctx = setup({ preferredDeviceName: 'Living Room' })
+    await prepared(ctx)
+    ctx.fake.on('PUT', `${API}/me/player/play`, () => noContent())
+    ctx.fake.on('PUT', `${API}/me/player/pause`, () => noContent())
+    ctx.fake.on('GET', `${API}/me/player`, () => player(true, 60_100))
+    await ctx.session.play('c2', 1, ctx.clock.time, 0)
+    ctx.fake.on('GET', `${API}/me/player`, () => player(false, 64_000))
+    await ctx.session.pause('c3', 1)
+    ctx.fake.calls.length = 0
+    ctx.fake.on('GET', `${API}/me/player`, () => player(false, 64_000), () => player(true, 64_050))
+    await ctx.session.play('c4', 1, ctx.clock.time, 4_000)
+    const [resume] = ctx.fake.calledWith('PUT', `${API}/me/player/play`)
+    expect(resume!.body).toBeNull()
+    expect(ctx.reports.at(-1)).toMatchObject({ status: 'playing', positionMs: 4_050 })
+  })
+
   it('never reports playing when the player does not confirm it', async () => {
     const ctx = setup()
     await prepared(ctx)

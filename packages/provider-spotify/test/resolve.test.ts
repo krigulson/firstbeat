@@ -75,9 +75,9 @@ describe('createSpotifyDeviceLookup', () => {
   it('uses the device the host picked, and only that one', async () => {
     const { chooseSpotifyDevice } = await import('../src')
     const devices = [
-      { id: 'mac', name: 'MacBook', type: 'Computer', isActive: true, isRestricted: false },
-      { id: 'tv', name: 'LG TV', type: 'TV', isActive: false, isRestricted: false },
-      { id: 'locked', name: 'Locked', type: 'Speaker', isActive: false, isRestricted: true },
+      { id: 'mac', name: 'MacBook', type: 'Computer', isActive: true, isRestricted: false, supportsVolume: true, volumePercent: 50 },
+      { id: 'tv', name: 'LG TV', type: 'TV', isActive: false, isRestricted: false, supportsVolume: false, volumePercent: null },
+      { id: 'locked', name: 'Locked', type: 'Speaker', isActive: false, isRestricted: true, supportsVolume: true, volumePercent: 10 },
     ]
     expect(chooseSpotifyDevice(devices, null, 'tv')?.id).toBe('tv')
     // A pick is binding: never silently play somewhere else (owner's TV-app report).

@@ -113,6 +113,9 @@ export interface SpotifyDevice {
   type: string | null
   isActive: boolean
   isRestricted: boolean
+  /** The device accepts volume changes (needed for the silent pre-roll). */
+  supportsVolume: boolean
+  volumePercent: number | null
 }
 
 interface PlayerState {
@@ -126,6 +129,11 @@ interface Prepared {
   uri: string
   clipStartMs: number
   deviceId: string
+  /**
+   * The track is loaded and paused at the right place on the device (silent pre-roll, or a pause
+   * mid-clip): `play` only has to resume, so nothing is heard from the wrong position.
+   */
+  cued: boolean
 }
 
 type Confirmation =
@@ -144,6 +152,8 @@ export async function listSpotifyDevices(client: SpotifyApiClient): Promise<Spot
             type: typeof d.type === 'string' ? d.type : null,
             isActive: d.is_active === true,
             isRestricted: d.is_restricted === true,
+            supportsVolume: d.supports_volume === true,
+            volumePercent: typeof d.volume_percent === 'number' ? d.volume_percent : null,
           },
         ]
       : [],
@@ -353,6 +363,50 @@ function createSession(
     return api
   }
 
+  /** Volume 0 → play at the clip start → seek if needed → pause → volume back. True when cued. */
+  async function silentPreRoll(
+    client: SpotifyApiClient,
+    gen: number,
+    target: Prepared,
+    restoreVolume: number,
+  ): Promise<boolean> {
+    const volume = (percent: number) =>
+      client.request('PUT', '/me/player/volume', {
+        query: { volume_percent: percent, device_id: target.deviceId },
+      })
+    let cued = false
+    try {
+      await volume(0)
+      await client.request('PUT', '/me/player/play', {
+        query: { device_id: target.deviceId },
+        body: { uris: [target.uri], position_ms: target.clipStartMs },
+      })
+      const playing = await confirm(client, gen, (s) => s != null && s.isPlaying && s.itemUri === target.uri)
+      if (playing.kind !== 'confirmed') return false
+      const at = playing.state?.progressMs
+      if (at != null && Math.abs(at - target.clipStartMs) > SEEK_TOLERANCE_MS) {
+        await client.request('PUT', '/me/player/seek', {
+          query: { position_ms: target.clipStartMs, device_id: target.deviceId },
+        })
+      }
+      await client.request('PUT', '/me/player/pause', { query: { device_id: target.deviceId } })
+      const paused = await confirm(client, gen, (s) => s == null || !s.isPlaying)
+      cued = paused.kind === 'confirmed'
+      return cued
+    } catch (err) {
+      deps.onError?.(describeFailure('prepare', err))
+      if (!cued) {
+        await client
+          .request('PUT', '/me/player/pause', { query: { device_id: target.deviceId } })
+          .catch(() => undefined)
+      }
+      return false
+    } finally {
+      // Never leave the speaker muted (one retry).
+      await volume(restoreVolume).catch(() => volume(restoreVolume).catch(() => undefined))
+    }
+  }
+
   async function pauseCommand(
     commandId: string,
     roundNumber: number,
@@ -380,6 +434,8 @@ function createSession(
         progress != null && result.state?.itemUri === target.uri
           ? Math.max(0, progress - target.clipStartMs)
           : undefined
+      // Paused on our track: a later resume continues from here without restarting it.
+      target.cued = result.state?.itemUri === target.uri
       if (status === 'stopped') {
         started = false
         prepared = null
@@ -444,14 +500,22 @@ function createSession(
           report({ commandId, roundNumber, status: 'error', errorCode: picked ? 'picked_device_missing' : 'no_device' })
           return
         }
-        // Deliberately no muted pre-start: nothing plays until the synchronized `play`.
         prepared = {
           roundNumber,
           uri: `spotify:track:${id}`,
           clipStartMs: fitClipStartMs(clip, durationMs),
           deviceId: device.id,
+          cued: false,
         }
         started = false
+        // Some devices (e.g. the desktop app) ignore `position_ms` and start from the beginning, so
+        // the clip would be heard jumping. Cue it silently now: volume 0, start at the clip, seek if
+        // needed, pause, volume back. `play` then just resumes at the right place.
+        if (device.supportsVolume && device.volumePercent != null) {
+          const cued = await silentPreRoll(client, gen, prepared, device.volumePercent)
+          if (gen !== generation) return
+          prepared.cued = cued
+        }
         report({ commandId, roundNumber, status: 'ready' })
       })
     },
@@ -469,14 +533,32 @@ function createSession(
           return
         }
         const client = requireApi()
+        const positionMs = target.clipStartMs + Math.max(0, Math.round(fromClipMs))
+        // Cued (paused on our track): move it to the exact spot while still silent, then just resume.
+        let resume = false
+        if (target.cued) {
+          const state = await playerState(client).catch(() => null)
+          if (disposed || gen !== generation) return
+          if (state && !state.isPlaying && state.itemUri === target.uri) {
+            if (state.progressMs == null || Math.abs(state.progressMs - positionMs) > SEEK_TOLERANCE_MS) {
+              await client.request('PUT', '/me/player/seek', {
+                query: { position_ms: positionMs, device_id: target.deviceId },
+              })
+            }
+            resume = true
+          }
+        }
         const wait = atServerTime - now()
         if (wait > 0) await sleep(wait)
         if (disposed || gen !== generation) return
-        const positionMs = target.clipStartMs + Math.max(0, Math.round(fromClipMs))
-        await client.request('PUT', '/me/player/play', {
-          query: { device_id: target.deviceId },
-          body: { uris: [target.uri], position_ms: positionMs },
-        })
+        if (resume) {
+          await client.request('PUT', '/me/player/play', { query: { device_id: target.deviceId } })
+        } else {
+          await client.request('PUT', '/me/player/play', {
+            query: { device_id: target.deviceId },
+            body: { uris: [target.uri], position_ms: positionMs },
+          })
+        }
         started = true
         let result = await confirm(
           client,
