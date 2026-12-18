@@ -239,3 +239,8 @@ not an approval: nothing in this document changed, and the default stays off.
    an end-to-end test with a Premium account and a real Connect device.
 7. Keep `demo` and `manual` as the defaults. Spotify stays an opt-in mode that reports its availability
    honestly.
+
+## Scopes in use (D-024)
+`user-read-playback-state`, `user-modify-playback-state` (Connect playback), `playlist-read-private`,
+`playlist-read-collaborative` (own playlists as a song source) and `playlist-modify-private` (saving a
+finished game's songs as a new private playlist on the owner's account).

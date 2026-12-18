@@ -11,7 +11,8 @@ import type { SpotifyAccessTokenSource } from './auth'
 import { assertSpotifyEnabled } from './config'
 import type { SpotifyConfig } from './config'
 import { SpotifyApiError } from './errors'
-import { parseSpotifyTrack } from './mapping'
+import { parseSpotifyTrack, spotifyTrackIdOf } from './mapping'
+import { resolveSpotifyTrack } from './resolve'
 import { isRecord } from './util'
 
 export interface SpotifyPlaylist {
@@ -21,6 +22,14 @@ export interface SpotifyPlaylist {
   /** Owned by (or collaborative for) this account: Spotify gives its songs. */
   readable: boolean
   imageUrl: string | null
+}
+
+export interface CreatedPlaylist {
+  id: string
+  url: string
+  added: number
+  /** Songs Spotify does not have (no strict match). */
+  skipped: number
 }
 
 const PAGE = 50
@@ -55,6 +64,7 @@ export function createSpotifyPlaylists(deps: {
 }): {
   list(): Promise<SpotifyPlaylist[]>
   tracks(playlistId: string): Promise<Track[]>
+  create(name: string, description: string, songs: readonly Track[]): Promise<CreatedPlaylist>
 } {
   assertSpotifyEnabled(deps.config)
   const api: SpotifyApiClient = createSpotifyApiClient({ tokens: deps.tokens, fetch: deps.fetch })
@@ -81,6 +91,49 @@ export function createSpotifyPlaylists(deps: {
         if (items.length < PAGE) break
       }
       return out
+    },
+
+    /**
+     * A new PRIVATE playlist with the given songs (D-024). Built-in songs are found on Spotify by
+     * title + artist (strict match); songs Spotify doesn't have are skipped.
+     */
+    async create(name, description, songs) {
+      const uris: string[] = []
+      for (const song of songs) {
+        const id = song.provider === 'spotify' ? spotifyTrackIdOf(song.id) : (await resolveSpotifyTrack(api, song).catch(() => null))?.id
+        const uri = id ? `spotify:track:${id}` : null
+        if (uri && !uris.includes(uri)) uris.push(uri)
+      }
+      const body = { name: name.slice(0, 100), description: description.slice(0, 300), public: false }
+      let created: unknown
+      try {
+        created = await api.request('POST', '/me/playlists', { body })
+      } catch (err) {
+        // Older API: create under the user's id.
+        if (!(err instanceof SpotifyApiError) || (err.status !== 404 && err.status !== 405)) throw err
+        const me = await api.request('GET', '/me')
+        const meId = isRecord(me) && typeof me.id === 'string' ? me.id : null
+        if (!meId) throw err
+        created = await api.request('POST', `/users/${encodeURIComponent(meId)}/playlists`, { body })
+      }
+      const id = isRecord(created) && typeof created.id === 'string' ? created.id : null
+      if (!id || !isSpotifyPlaylistId(id)) throw new SpotifyApiError(502, 'BAD_RESPONSE', 'Spotify did not return a playlist id')
+      const urls = isRecord(created) && isRecord(created.external_urls) ? created.external_urls : null
+      const url = urls && typeof urls.spotify === 'string' && urls.spotify.startsWith('https://') ? urls.spotify : `https://open.spotify.com/playlist/${id}`
+      // `/items` replaced `/tracks` in 2026; fall back if the new path is missing.
+      let path = `/playlists/${id}/items`
+      for (let i = 0; i < uris.length; i += 100) {
+        const chunk = uris.slice(i, i + 100)
+        try {
+          await api.request('POST', path, { body: { uris: chunk } })
+        } catch (err) {
+          if (i === 0 && path.endsWith('/items') && err instanceof SpotifyApiError && err.status === 404) {
+            path = `/playlists/${id}/tracks`
+            await api.request('POST', path, { body: { uris: chunk } })
+          } else throw err
+        }
+      }
+      return { id, url, added: uris.length, skipped: songs.length - uris.length }
     },
 
     async tracks(playlistId) {

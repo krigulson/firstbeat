@@ -858,6 +858,34 @@ describe.skipIf(!ENGINE_READY)('Auto DJ with the real engine', () => {
     expect(guest.status).toBe(403)
   })
 
+  it('after the game the host saves its songs as a private Spotify playlist; the results list them (D-024)', async () => {
+    const created: Array<{ name: string; titles: string[] }> = []
+    const spotify = createFakeEnabledSpotifyGate({ createdPlaylists: created })
+    spotify.connected.add('account')
+    const h = await game({ playerCount: 2, deps: { providers: createFakeProviders({ spotify }) }, settings: { rounds: 1, roomName: 'Reede' } })
+    const post = (token: string) =>
+      fetch(`${h.ts.url}/api/spotify/game-playlist`, { method: 'POST', headers: { authorization: `Bearer ${token}` } })
+    await startGame(h)
+    const dj = await toTrackSelection(h)
+    const track = await selectFirst(h, dj)
+    // Not before the game is over.
+    expect((await post(h.sessions[0]!.token)).status).toBe(409)
+    await toListening(h)
+    for (let i = 0; i < 20 && h.host.state.phase !== 'GAME_COMPLETE'; i++) {
+      h.clock.advanceToNextTimer()
+      await sleep(20)
+    }
+    const done = await h.host.waitForPhase('GAME_COMPLETE')
+    expect(done.results!.songs).toEqual([{ title: track.title, artists: track.artists, year: track.originalYear }])
+    // Guests cannot; the host can.
+    expect((await post(h.sessions[1]!.token)).status).toBe(403)
+    const res = await post(h.sessions[0]!.token)
+    expect(await res.json()).toMatchObject({ status: 'ok', added: 1 })
+    expect(created).toHaveLength(1)
+    expect(created[0]!.name).toMatch(/^FIRSTBEAT – Reede – \d+\.\d+\.\d{4}$/)
+    expect(created[0]!.titles).toEqual([track.title])
+  })
+
   it('in Spotify mode skips songs Spotify does not have instead of stalling the round', async () => {
     const tracks = [makeTrack(1, { title: 'Zyx NOT-ON-SPOTIFY one' }), makeTrack(2), makeTrack(3)]
     const prepared: string[] = []

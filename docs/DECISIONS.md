@@ -297,3 +297,11 @@ Feedback from the first evening with friends, agreed with the owner item by item
   sound; leaderboards show 🔥N from 2. The TV opens each round with a big animated "VOOR N" and flashes
   ⚡ when someone buzzes (shorter in lite mode, off with reduced motion). Together with the facts,
   votes, reactions, sounds and background music.
+- **The game's songs, and a Spotify playlist of them.** The engine keeps the revealed songs of a game
+  (`GameResults.songs`, public only after the game) and the final results list them for everyone.
+  The host can press "Salvesta Spotify playlistiks": the server (which remembered each revealed round's
+  Track) creates a PRIVATE playlist "FIRSTBEAT – <room> – <date>" on the connected account, finding
+  built-in songs on Spotify by strict title + artist match and skipping songs Spotify doesn't have
+  (`POST /me/playlists`, falling back to `/users/{id}/playlists`; items via `/items`, falling back to
+  `/tracks`). New scope `playlist-modify-private`: an older connection gets "connect Spotify once
+  more". Host-only `POST /api/spotify/game-playlist`, only in GAME_COMPLETE.

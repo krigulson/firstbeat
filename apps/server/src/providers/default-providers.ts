@@ -16,6 +16,7 @@ import {
   createSpotifyCatalog,
   createSpotifyDevices,
   createSpotifyPlaylists,
+  SPOTIFY_PLAYLIST_WRITE_SCOPES,
   SPOTIFY_PLAYLIST_SCOPES,
   createSpotifyPlayabilityCheck,
   createSpotifyPlaybackProvider,
@@ -134,6 +135,19 @@ function createSpotifyGate(config: ServerConfig, logger: Logger): SpotifyGate {
         }
       }
       return out
+    },
+    async createGamePlaylist(name, description, songs) {
+      if (!(await auth.isConnected(ACCOUNT_KEY))) return { status: 'not_authorized' }
+      const granted = await auth.grantedScopes(ACCOUNT_KEY)
+      if (!SPOTIFY_PLAYLIST_WRITE_SCOPES.every((s) => granted.includes(s))) return { status: 'needs_reconnect' }
+      try {
+        const created = await playlists.create(name, description, songs)
+        logger.info({ added: created.added, skipped: created.skipped }, 'Spotify game playlist created')
+        return { status: 'ok', url: created.url, added: created.added, skipped: created.skipped }
+      } catch (err) {
+        logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'Spotify game playlist failed')
+        return { status: 'error' }
+      }
     },
     isPlayable: (roomId, track) =>
       isPlayable(roomId, track).catch((err: unknown) => {

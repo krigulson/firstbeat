@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { ROOM_CODE_ALPHABET } from '@firstbeat/shared'
 import { roomPlaylistsSchema } from '@firstbeat/shared'
 import type {
+  GamePlaylistResponse,
   RoomPlaylist,
   SpotifyDevicesResponse,
   SpotifyLinkResponse,
@@ -302,6 +303,14 @@ export async function registerSpotifyRoutes(app: FastifyInstance, deps: SpotifyR
     const { playlists } = parseOrThrow(z.object({ playlists: roomPlaylistsSchema }).strict(), request.body)
     room.setPlaylists(session.participantId, playlists)
     return { ok: true as const }
+  })
+
+  /** Host, after the game: save the game's songs as a private playlist (D-024). */
+  app.post('/api/spotify/game-playlist', async (request): Promise<GamePlaylistResponse> => {
+    requireEnabled()
+    const session = requireBearerSession(request, sessions)
+    const room = requireHost(session)
+    return room.saveGamePlaylist(session.participantId)
   })
 
   /** Forgets the Spotify account: a room's host, or anyone on the server computer itself. */

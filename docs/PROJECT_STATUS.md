@@ -51,6 +51,7 @@ _Last updated: 2026-12-14 (Phase 5 complete — initial release candidate)_
 | "Ütle valjusti" answer style | ✅ (D-024) | Engine tests + Playwright spec 13 (Chromium + WebKit): say it, vote it right at the reveal |
 | "Minu järjekord" DJ queue | ✅ (D-024) | Server test (own results only, search lock, use on DJ turn) + Playwright spec 14 (Chromium + WebKit) |
 | Livelier TV: streaks 🔥, round intro, buzz flash | ✅ (D-024) | Engine streak test; TV visuals checked in the screen gallery |
+| Game songs in the results + save as Spotify playlist | 🧪 (D-024) | Provider tests with fake Spotify (create, fallbacks, skipped songs), server test (host only, after the game); needs one Spotify reconnect; not yet tried with the real account |
 | Server | ✅ | Fastify REST + Socket.IO, sessions (hashed tokens), runtimes, playback routing, per-IP caps, lookup throttle, trusted-proxy rules, CSP, in-memory + Postgres — 103 tests |
 | Web app | ✅ | Vue 3 PWA, ~30 design-system components, all screens per phase × role, TV mode, demo synth, manual DJ prompts, et/en — 61 tests |
 | E2E | ✅ | 28 Playwright specs incl. simultaneous buzz, steal, winner-takes-DJ, reconnect, play again, TV privacy, small phones, i18n |

@@ -26,6 +26,7 @@ import type {
   Track,
   TrackFact,
   AnswerOptions,
+  GameSong,
 } from '@firstbeat/shared'
 import type { PlaybackRequest } from './contract'
 
@@ -213,6 +214,8 @@ export interface GameRecord {
   /** Revealed and interrupted track ids (excluded from the rest of the game). */
   playedTrackIds: string[]
   rounds: RoundRecord[]
+  /** Revealed songs in order, for the final results (D-024). */
+  songs: GameSong[]
 }
 
 export interface EngineState {

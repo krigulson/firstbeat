@@ -198,6 +198,13 @@ export interface PlayerGameStats {
   djRounds: number
 }
 
+/** A song played in the game (public once revealed). */
+export interface GameSong {
+  title: string
+  artists: string[]
+  year: number | null
+}
+
 export interface GameResults {
   gameNumber: number
   finishedAt: number
@@ -210,6 +217,8 @@ export interface GameResults {
     longestStreak: { playerId: string; length: number } | null
     bestAccuracy: { playerId: string; accuracy: number } | null
   }
+  /** The game's songs in the order they were revealed (D-024). */
+  songs?: GameSong[]
 }
 
 export type StartBlocker =

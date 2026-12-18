@@ -529,7 +529,16 @@
     "returnToLobby": "Back to lobby",
     "waitingForHost": "Waiting for the host…",
     "roundsPlayed": "{n} round played | {n} rounds played",
-    "podium": "Podium"
+    "podium": "Podium",
+    "songs": "🎧 Songs of the game",
+    "savePlaylist": "Save as a Spotify playlist",
+    "playlistSaved": "Playlist created ({n} songs) — open in Spotify",
+    "playlistError": {
+      "needs_reconnect": "Reconnect Spotify once (new permission to create playlists).",
+      "not_authorized": "Spotify is not connected.",
+      "nothing_to_save": "This game had no songs to save.",
+      "error": "Could not create the playlist. Try again."
+    }
   },
   "host": {
     "controls": "Host controls",

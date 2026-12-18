@@ -12,11 +12,25 @@ import type { IconName } from '@/design-system/icons'
 import { formatMs, formatPercent } from '@/lib/format'
 import { playerById, rankPlayers } from '@/lib/game'
 import { useRoomStore } from '@/stores/room'
+import { useSpotifyStore } from '@/stores/spotify'
 
-withDefaults(defineProps<{ size?: 'md' | 'lg'; readonly?: boolean }>(), { size: 'md', readonly: false })
+const props = withDefaults(defineProps<{ size?: 'md' | 'lg'; readonly?: boolean }>(), {
+  size: 'md',
+  readonly: false,
+})
 defineEmits<{ leave: [] }>()
 
 const room = useRoomStore()
+const spotify = useSpotifyStore()
+/** The game's songs (public after the game), and saving them as a Spotify playlist (host, D-024). */
+const songs = computed(() => room.publicState?.results?.songs ?? [])
+const canSavePlaylist = computed(
+  () =>
+    room.isHost &&
+    !props.readonly &&
+    spotify.status?.gameplayEnabled === true &&
+    spotify.status.connected,
+)
 const { t } = useI18n()
 const busy = ref<'again' | 'lobby' | null>(null)
 
@@ -29,12 +43,18 @@ const ranking = computed(() => {
       .map((x) => ({ rank: x.rank, score: x.score, player: playerById(state.value, x.playerId) }))
       .filter((x): x is { rank: number; score: number; player: PublicPlayer } => x.player != null)
   }
-  return rankPlayers(state.value.players).map((r) => ({ rank: r.rank, score: r.player.score, player: r.player }))
+  return rankPlayers(state.value.players).map((r) => ({
+    rank: r.rank,
+    score: r.player.score,
+    player: r.player,
+  }))
 })
 const winners = computed(() => ranking.value.filter((r) => r.rank === 1))
 const podium = computed(() => {
   const [first, second, third] = ranking.value
-  return [second, first, third].filter((x) => x != null).map((x) => ({ ...x!, place: x === first ? 1 : x === second ? 2 : 3 }))
+  return [second, first, third]
+    .filter((x) => x != null)
+    .map((x) => ({ ...x!, place: x === first ? 1 : x === second ? 2 : 3 }))
 })
 const headline = computed(() => {
   if (winners.value.length > 1) return t('results.tie')
@@ -48,14 +68,42 @@ const highlights = computed(() => {
   if (!h) return []
   const out: Array<{ icon: IconName; label: string; name: string; value: string }> = []
   const name = (id: string) => playerById(state.value, id)?.name ?? '—'
-  if (h.fastestCorrect) out.push({ icon: 'bolt', label: t('results.fastest'), name: name(h.fastestCorrect.playerId), value: formatMs(h.fastestCorrect.ms) })
-  if (h.mostCorrect) out.push({ icon: 'check-circle', label: t('results.mostCorrect'), name: name(h.mostCorrect.playerId), value: t('results.correctCount', { n: h.mostCorrect.count }, h.mostCorrect.count) })
-  if (h.longestStreak) out.push({ icon: 'flame', label: t('results.longestStreak'), name: name(h.longestStreak.playerId), value: t('results.streakRounds', { n: h.longestStreak.length }, h.longestStreak.length) })
-  if (h.bestAccuracy) out.push({ icon: 'target', label: t('results.bestAccuracy'), name: name(h.bestAccuracy.playerId), value: formatPercent(h.bestAccuracy.accuracy) })
+  if (h.fastestCorrect)
+    out.push({
+      icon: 'bolt',
+      label: t('results.fastest'),
+      name: name(h.fastestCorrect.playerId),
+      value: formatMs(h.fastestCorrect.ms),
+    })
+  if (h.mostCorrect)
+    out.push({
+      icon: 'check-circle',
+      label: t('results.mostCorrect'),
+      name: name(h.mostCorrect.playerId),
+      value: t('results.correctCount', { n: h.mostCorrect.count }, h.mostCorrect.count),
+    })
+  if (h.longestStreak)
+    out.push({
+      icon: 'flame',
+      label: t('results.longestStreak'),
+      name: name(h.longestStreak.playerId),
+      value: t('results.streakRounds', { n: h.longestStreak.length }, h.longestStreak.length),
+    })
+  if (h.bestAccuracy)
+    out.push({
+      icon: 'target',
+      label: t('results.bestAccuracy'),
+      name: name(h.bestAccuracy.playerId),
+      value: formatPercent(h.bestAccuracy.accuracy),
+    })
   return out
 })
 
-onMounted(() => celebrate('winner'))
+onMounted(() => {
+  celebrate('winner')
+  // The host may save the songs to Spotify: know whether the account is connected.
+  if (room.isHost && !props.readonly) void spotify.refresh()
+})
 
 async function playAgain(): Promise<void> {
   busy.value = 'again'
@@ -74,7 +122,6 @@ async function toLobby(): Promise<void> {
     busy.value = null
   }
 }
-
 </script>
 
 <template>
@@ -82,7 +129,9 @@ async function toLobby(): Promise<void> {
     <header class="fb-final__head">
       <AppIcon class="fb-final__trophy" name="trophy" :size="size === 'lg' ? 72 : 48" />
       <h1 class="fb-final__title">{{ headline }}</h1>
-      <p v-if="results" class="fb-final__sub">{{ t('results.roundsPlayed', { n: results.roundsPlayed }, results.roundsPlayed) }}</p>
+      <p v-if="results" class="fb-final__sub">
+        {{ t('results.roundsPlayed', { n: results.roundsPlayed }, results.roundsPlayed) }}
+      </p>
     </header>
 
     <ol class="fb-final__podium" :aria-label="t('results.podium')">
@@ -114,28 +163,114 @@ async function toLobby(): Promise<void> {
         </ul>
       </AppCard>
 
+      <AppCard v-if="songs.length" padding="md" data-testid="game-songs">
+        <h2 class="fb-final__h">{{ t('results.songs') }}</h2>
+        <ol class="fb-final__songs">
+          <li v-for="(s, i) in songs" :key="i">
+            <span class="fb-final__song-title">{{ s.title }}</span>
+            <span class="fb-final__song-meta"
+              >{{ s.artists.join(', ')
+              }}<template v-if="s.year != null"> · {{ s.year }}</template></span
+            >
+          </li>
+        </ol>
+        <template v-if="canSavePlaylist">
+          <a
+            v-if="spotify.gamePlaylist?.status === 'ok'"
+            class="fb-final__saved"
+            :href="spotify.gamePlaylist.url"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            ✅ {{ t('results.playlistSaved', { n: spotify.gamePlaylist.added }) }}
+          </a>
+          <template v-else>
+            <AppButton
+              variant="secondary"
+              block
+              icon="music"
+              :loading="spotify.gamePlaylistSaving"
+              @click="spotify.saveGamePlaylist()"
+            >
+              {{ t('results.savePlaylist') }}
+            </AppButton>
+            <p
+              v-if="spotify.gamePlaylist"
+              class="fb-final__hint"
+              role="alert"
+            >
+              {{ t(`results.playlistError.${spotify.gamePlaylist.status}`) }}
+            </p>
+          </template>
+        </template>
+      </AppCard>
+
       <AppCard padding="md">
         <h2 class="fb-final__h">{{ t('results.rankings') }}</h2>
-        <LeaderboardList :players="state.players" :me-id="room.participantId" :size="size === 'lg' ? 'lg' : 'md'" />
+        <LeaderboardList
+          :players="state.players"
+          :me-id="room.participantId"
+          :size="size === 'lg' ? 'lg' : 'md'"
+        />
       </AppCard>
     </div>
 
     <div v-if="!readonly" class="fb-final__bar">
       <template v-if="room.isHost">
-        <AppButton variant="primary" size="lg" block icon="refresh" :loading="busy === 'again'" @click="playAgain">
+        <AppButton
+          variant="primary"
+          size="lg"
+          block
+          icon="refresh"
+          :loading="busy === 'again'"
+          @click="playAgain"
+        >
           {{ t('results.playAgain') }}
         </AppButton>
-        <AppButton variant="secondary" block icon="users" :loading="busy === 'lobby'" @click="toLobby">
+        <AppButton
+          variant="secondary"
+          block
+          icon="users"
+          :loading="busy === 'lobby'"
+          @click="toLobby"
+        >
           {{ t('results.returnToLobby') }}
         </AppButton>
       </template>
       <p v-else class="fb-final__wait">{{ t('results.waitingForHost') }}</p>
-      <AppButton variant="ghost" block icon="logout" @click="$emit('leave')">{{ t('lobby.leave') }}</AppButton>
+      <AppButton variant="ghost" block icon="logout" @click="$emit('leave')">{{
+        t('lobby.leave')
+      }}</AppButton>
     </div>
   </section>
 </template>
 
 <style scoped>
+.fb-final__songs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+.fb-final__song-title {
+  display: block;
+  font-weight: 600;
+}
+.fb-final__song-meta {
+  display: block;
+  font-size: var(--fb-text-sm);
+  color: var(--fb-text-muted);
+}
+.fb-final__saved {
+  display: block;
+  font-weight: 600;
+}
+.fb-final__hint {
+  margin-top: 6px;
+  font-size: var(--fb-text-sm);
+  color: var(--fb-text-muted);
+}
 .fb-final {
   display: flex;
   flex-direction: column;

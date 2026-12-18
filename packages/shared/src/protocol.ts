@@ -89,6 +89,11 @@ export interface SpotifyPlaylistEntry {
   imageUrl: string | null
 }
 
+/** POST /api/spotify/game-playlist — the finished game's songs as a private playlist (D-024). */
+export type GamePlaylistResponse =
+  | { status: 'ok'; url: string; added: number; skipped: number }
+  | { status: 'needs_reconnect' | 'not_authorized' | 'nothing_to_save' | 'error' }
+
 /** GET /api/spotify/playlists */
 export type SpotifyPlaylistsResponse =
   | { status: 'ok'; playlists: SpotifyPlaylistEntry[] }

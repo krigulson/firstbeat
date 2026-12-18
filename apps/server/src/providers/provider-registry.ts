@@ -13,6 +13,7 @@ import type {
   SpotifyDeviceInfo,
   SpotifyDevicesResponse,
   SpotifyPlaylistsResponse,
+  GamePlaylistResponse,
   Track,
   TrackFact,
 } from '@firstbeat/shared'
@@ -58,6 +59,8 @@ export interface SpotifyGate {
   listPlaylists(): Promise<SpotifyPlaylistsResponse>
   /** Songs of the given (own) playlists, cached for a few minutes. */
   playlistTracks(playlistIds: readonly string[]): Promise<Track[]>
+  /** Saves songs as a new PRIVATE playlist on the account (needs playlist-modify-private). */
+  createGamePlaylist(name: string, description: string, songs: readonly Track[]): Promise<GamePlaylistResponse>
   /** Can this (built-in / custom) track be played on Spotify for the room? (Auto DJ checks first.) */
   isPlayable(roomId: string, track: Track): Promise<boolean>
   /** Drops per-room Spotify state when the room closes. */
@@ -126,5 +129,6 @@ export function disabledSpotifyGate(
     canReadPlaylists: async () => false,
     listPlaylists: async () => ({ status: 'not_authorized' }),
     playlistTracks: async () => [],
+    createGamePlaylist: async () => ({ status: 'not_authorized' }),
   }
 }

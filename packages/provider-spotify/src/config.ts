@@ -20,10 +20,13 @@ export const SPOTIFY_PLAYLIST_SCOPES: readonly string[] = Object.freeze([
   'playlist-read-private',
   'playlist-read-collaborative',
 ])
+/** Saving a game's songs as a new private playlist (D-024). */
+export const SPOTIFY_PLAYLIST_WRITE_SCOPES: readonly string[] = Object.freeze(['playlist-modify-private'])
 export const SPOTIFY_CONNECT_SCOPES: readonly string[] = Object.freeze([
   'user-read-playback-state',
   'user-modify-playback-state',
   ...SPOTIFY_PLAYLIST_SCOPES,
+  ...SPOTIFY_PLAYLIST_WRITE_SCOPES,
 ])
 
 /** Additional scope required ONLY if the Web Playback SDK were used (not implemented). */

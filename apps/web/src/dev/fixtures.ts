@@ -426,6 +426,11 @@ export function buildFixtures(now: number): Fixture[] {
     gameNumber: 1,
     finishedAt: now,
     roundsPlayed: 15,
+    songs: [
+      { title: "Hips Don't Lie", artists: ['Shakira', 'Wyclef Jean'], year: 2006 },
+      { title: 'Mere lapsed', artists: ['Koit Toome'], year: 1998 },
+      { title: 'Bohemian Rhapsody', artists: ['Queen'], year: 1975 },
+    ],
     ranking: [
       { playerId: 'p2', rank: 1, score: 120 },
       { playerId: 'p1', rank: 2, score: 105 },

@@ -529,7 +529,16 @@
     "returnToLobby": "Tagasi ootesaali",
     "waitingForHost": "Ootame mängujuhti…",
     "roundsPlayed": "{n} voor mängitud | {n} vooru mängitud",
-    "podium": "Poodium"
+    "podium": "Poodium",
+    "songs": "🎧 Mängu lood",
+    "savePlaylist": "Salvesta Spotify playlistiks",
+    "playlistSaved": "Playlist loodud ({n} lugu) — ava Spotifys",
+    "playlistError": {
+      "needs_reconnect": "Spotify tuleb ühe korra uuesti ühendada (uus luba playlisti loomiseks).",
+      "not_authorized": "Spotify pole ühendatud.",
+      "nothing_to_save": "Selles mängus polnud lugusid, mida salvestada.",
+      "error": "Playlisti loomine ebaõnnestus. Proovi uuesti."
+    }
   },
   "host": {
     "controls": "Mängujuhi juhtpult",

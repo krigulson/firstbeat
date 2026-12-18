@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { SpotifyDevicesResponse, SpotifyLinkResponse, SpotifyPlaylistsResponse, SpotifyStatusResponse } from '@firstbeat/shared'
+import type { GamePlaylistResponse, SpotifyDevicesResponse, SpotifyLinkResponse, SpotifyPlaylistsResponse, SpotifyStatusResponse } from '@firstbeat/shared'
 import { api } from '@/lib/api'
 import { useRoomStore } from './room'
 import { useSessionsStore } from './sessions'
@@ -163,6 +163,22 @@ export const useSpotifyStore = defineStore('spotify', () => {
     await Promise.all([loadDevices(), refresh()])
   }
 
+  /** Host, after the game: save its songs as a private playlist on the Spotify account. */
+  const gamePlaylist = ref<GamePlaylistResponse | null>(null)
+  const gamePlaylistSaving = ref(false)
+  async function saveGamePlaylist(): Promise<void> {
+    const t = token()
+    if (!t) return
+    gamePlaylistSaving.value = true
+    try {
+      gamePlaylist.value = await api.saveGamePlaylist(t)
+    } catch {
+      gamePlaylist.value = { status: 'error' }
+    } finally {
+      gamePlaylistSaving.value = false
+    }
+  }
+
   function reset(): void {
     cancelLink()
     status.value = null
@@ -190,5 +206,8 @@ export const useSpotifyStore = defineStore('spotify', () => {
     stopPolling,
     loadDevices,
     selectDevice,
+    gamePlaylist,
+    gamePlaylistSaving,
+    saveGamePlaylist,
   }
 })

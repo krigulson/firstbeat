@@ -242,7 +242,7 @@ export function startGame(ctx: Ctx, at: number): void {
     p.score = 0
     p.streak = 0
   }
-  s.game = { number: s.gameNumber, startedAt: at, playedTrackIds: [], rounds: [] }
+  s.game = { number: s.gameNumber, startedAt: at, playedTrackIds: [], rounds: [], songs: [] }
   s.results = null
   emitEvent(ctx, { type: 'game_started', gameNumber: s.gameNumber })
   if (s.settings.djMode === 'auto') {
@@ -781,6 +781,7 @@ export function enterReveal(ctx: Ctx, endReason: RevealInfo['endReason'], at: nu
   }
   addPlayed(s, track.id)
   recordRound(s, round)
+  s.game?.songs.push({ title: track.title, artists: [...track.artists], year: track.originalYear })
   setPhase(ctx, 'TRACK_REVEAL', at, at + ctx.deps.timing.trackRevealMs)
   emitEvent(ctx, { type: 'round_revealed', roundNumber: round.number })
   openNearMissVotes(ctx, at)
@@ -872,12 +873,15 @@ export function enterGameComplete(ctx: Ctx, at: number): void {
       recordRound(s, round)
     }
   }
-  const results = computeGameResults({
-    gameNumber: s.gameNumber,
-    finishedAt: at,
-    players: s.players.map((p) => ({ id: p.id, score: p.score, seat: p.seat })),
-    rounds: s.game?.rounds ?? [],
-  })
+  const results = {
+    ...computeGameResults({
+      gameNumber: s.gameNumber,
+      finishedAt: at,
+      players: s.players.map((p) => ({ id: p.id, score: p.score, seat: p.seat })),
+      rounds: s.game?.rounds ?? [],
+    }),
+    songs: (s.game?.songs ?? []).map((song) => ({ ...song, artists: [...song.artists] })),
+  }
   s.results = results
   s.round = null
   setPhase(ctx, 'GAME_COMPLETE', at, null)

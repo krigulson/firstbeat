@@ -18,6 +18,7 @@ import type {
   Track,
   TrackCandidate,
   QueuedTrack,
+  GamePlaylistResponse,
 } from '@firstbeat/shared'
 import { MAX_PLAYERS_PER_ROOM, MAX_QUEUED_TRACKS, enabledCriteria, getCategory, toTrackCandidate } from '@firstbeat/shared'
 import type { CatalogService } from '../catalog/catalog-service'
@@ -100,6 +101,8 @@ export class RoomRuntime {
   private readonly queueResults = new Map<string, Map<string, Track>>()
   private factKey: string | null = null
   private optionsKey: string | null = null
+  private preparedTrack: { roundNumber: number; track: Track } | null = null
+  private gameSongs: { gameNumber: number; tracks: Track[] } = { gameNumber: -1, tracks: [] }
   private readonly coordinator: PlaybackCoordinator
   private readonly logger: Logger
   private timer: TimerHandle | null = null
@@ -363,6 +366,30 @@ export class RoomRuntime {
       const options = buildAnswerOptions(track, { sameArtist, similar: pool })
       if (options.title || options.artist) this.dispatch({ type: 'SET_ANSWER_OPTIONS', roundNumber, options })
     })().catch((err: unknown) => this.logger.warn({ err }, 'answer options failed'))
+  }
+
+  /** The revealed song of a round, kept (server-side) for the game's Spotify playlist. */
+  private rememberRevealedSong(roundNumber: number): void {
+    const gameNumber = this.engine.getPublicState(this.now()).gameNumber
+    if (this.gameSongs.gameNumber !== gameNumber) this.gameSongs = { gameNumber, tracks: [] }
+    const prepared = this.preparedTrack
+    if (prepared && prepared.roundNumber === roundNumber && !this.gameSongs.tracks.some((t) => t.id === prepared.track.id)) {
+      this.gameSongs.tracks.push(prepared.track)
+    }
+  }
+
+  /** Host, after the game: the game's songs as a new private playlist on the Spotify account. */
+  async saveGamePlaylist(by: string): Promise<GamePlaylistResponse> {
+    if (!this.engine.isHost(by)) throw new AppError('NOT_HOST')
+    const state = this.publicState()
+    if (state.phase !== 'GAME_COMPLETE') throw new AppError('INVALID_PHASE')
+    const tracks = this.gameSongs.gameNumber === state.gameNumber ? [...this.gameSongs.tracks] : []
+    if (tracks.length === 0) return { status: 'nothing_to_save' }
+    const spotify = this.deps.providers.spotify
+    if (!spotify.gameplayEnabled) return { status: 'not_authorized' }
+    const day = new Date(this.now())
+    const date = `${day.getDate()}.${day.getMonth() + 1}.${day.getFullYear()}`
+    return spotify.createGamePlaylist(`FIRSTBEAT – ${state.settings.roomName} – ${date}`, 'Pick. Buzz. Win. — FIRSTBEAT', tracks)
   }
 
   /** Broadcasts a player's emoji reaction to the room (ephemeral; not engine state). */
@@ -772,10 +799,12 @@ export class RoomRuntime {
   private runEffect(effect: EngineEffect): void {
     switch (effect.type) {
       case 'EVENT':
+        if (effect.event.type === 'round_revealed') this.rememberRevealedSong(effect.event.roundNumber)
         this.deps.transport.emit('game:event', effect.event)
         return
       case 'PLAYBACK':
         if (effect.request.action === 'prepare') {
+          this.preparedTrack = { roundNumber: effect.request.roundNumber, track: effect.request.track }
           this.lookupFact(effect.request.roundNumber, effect.request.track)
           this.buildOptions(effect.request.roundNumber, effect.request.track)
         }

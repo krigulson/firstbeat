@@ -39,12 +39,13 @@ describe('loadSpotifyConfig', () => {
     expect(loadSpotifyConfig({ SPOTIFY_GAMEPLAY_ENABLED: 'true' }).gameplayEnabled).toBe(true)
   })
 
-  it('requests Spotify Connect control and reading the account’s own playlists, nothing more', () => {
+  it('requests Spotify Connect control, reading own playlists and creating private ones, nothing more', () => {
     expect([...loadSpotifyConfig({}).scopes]).toEqual([
       'user-read-playback-state',
       'user-modify-playback-state',
       'playlist-read-private',
       'playlist-read-collaborative',
+      'playlist-modify-private',
     ])
   })
 

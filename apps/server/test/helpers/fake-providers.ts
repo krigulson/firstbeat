@@ -139,7 +139,7 @@ export function createFakeProviders(options: { catalog?: CatalogProvider; spotif
 
 /** An "enabled" Spotify gate with in-memory fakes, for exercising the gated routes. */
 export function createFakeEnabledSpotifyGate(
-  options: { playback?: ServerPlaybackProvider; playlistTracks?: Record<string, Track[]> } = {},
+  options: { playback?: ServerPlaybackProvider; playlistTracks?: Record<string, Track[]>; createdPlaylists?: Array<{ name: string; titles: string[] }> } = {},
 ): SpotifyGate & { connected: Set<string> } {
   const connected = new Set<string>()
   const picked = new Map<string, string>()
@@ -208,6 +208,11 @@ export function createFakeEnabledSpotifyGate(
           }
         : { status: 'not_authorized' },
     playlistTracks: async (ids) => ids.flatMap((id) => options.playlistTracks?.[id] ?? []),
+    createGamePlaylist: async (name, _description, songs) => {
+      if (!connected.has('account')) return { status: 'not_authorized' }
+      options.createdPlaylists?.push({ name, titles: songs.map((s) => s.title) })
+      return { status: 'ok', url: 'https://open.spotify.com/playlist/' + 'P'.repeat(22), added: songs.length, skipped: 0 }
+    },
     selectDevice: (roomId, deviceId) => {
       if (deviceId) picked.set(roomId, deviceId)
       else picked.delete(roomId)

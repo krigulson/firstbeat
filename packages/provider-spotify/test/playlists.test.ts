@@ -59,3 +59,50 @@ describe('own Spotify playlists (D-023)', () => {
     expect(await playlists.tracks(ID('a'))).toHaveLength(1)
   })
 })
+
+describe('saving a game as a private playlist (D-024)', () => {
+  const spotifySong = (id: string, title: string) => ({
+    id: `spotify:${id}`,
+    provider: 'spotify' as const,
+    providerTrackId: id,
+    title,
+    titleAliases: [],
+    artists: ['Queen'],
+    artistAliases: [],
+    originalYear: 1975,
+    yearSource: 'reference_database' as const,
+    yearReliability: 'reliable' as const,
+    durationMs: 200_000,
+    artworkUrl: null,
+    tags: { genres: [], regions: [], themes: [] },
+    version: 'original' as const,
+    attribution: null,
+  })
+
+  it('creates a PRIVATE playlist and adds the songs, skipping what Spotify does not have', async () => {
+    const { fake, playlists } = setup()
+    fake.on('POST', `${API}/me/playlists`, () => json(201, { id: ID('p'), external_urls: { spotify: `https://open.spotify.com/playlist/${ID('p')}` } }))
+    fake.on('POST', `${API}/playlists/${ID('p')}/items`, () => json(201, { snapshot_id: 's' }))
+    // A built-in song that Spotify search cannot find.
+    fake.on('GET', `${API}/search`, () => json(200, { tracks: { items: [] } }))
+    const builtin = { ...spotifySong(ID('x'), 'Unknown song'), id: 'builtin:abc', provider: 'builtin' as const }
+    const result = await playlists.create('FIRSTBEAT 18.12.2026', 'Songs of the game', [spotifySong(ID('a'), 'Bohemian Rhapsody'), builtin, spotifySong(ID('a'), 'Bohemian Rhapsody')])
+    expect(result).toEqual({ id: ID('p'), url: `https://open.spotify.com/playlist/${ID('p')}`, added: 1, skipped: 2 })
+    const [create] = fake.calledWith('POST', `${API}/me/playlists`)
+    expect(JSON.parse(String(create!.body))).toMatchObject({ name: 'FIRSTBEAT 18.12.2026', public: false })
+    const [add] = fake.calledWith('POST', `${API}/playlists/${ID('p')}/items`)
+    expect(JSON.parse(String(add!.body))).toEqual({ uris: [`spotify:track:${ID('a')}`] })
+  })
+
+  it('falls back to the older create and add endpoints', async () => {
+    const { fake, playlists } = setup()
+    fake.on('POST', `${API}/me/playlists`, () => json(404, { error: { status: 404, message: 'Not found' } }))
+    fake.on('GET', `${API}/me`, () => json(200, { id: 'eduard' }))
+    fake.on('POST', `${API}/users/eduard/playlists`, () => json(201, { id: ID('p') }))
+    fake.on('POST', `${API}/playlists/${ID('p')}/items`, () => json(404, { error: { status: 404, message: 'Not found' } }))
+    fake.on('POST', `${API}/playlists/${ID('p')}/tracks`, () => json(201, { snapshot_id: 's' }))
+    const result = await playlists.create('Game', '', [spotifySong(ID('a'), 'Song')])
+    expect(result).toMatchObject({ id: ID('p'), url: `https://open.spotify.com/playlist/${ID('p')}`, added: 1 })
+    expect(fake.calledWith('POST', `${API}/playlists/${ID('p')}/tracks`)).toHaveLength(1)
+  })
+})

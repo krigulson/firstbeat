@@ -4,6 +4,7 @@
  */
 import type {
   CreateRoomRequest,
+  GamePlaylistResponse,
   JoinRoomRequest,
   ProviderInfo,
   ServerInfoResponse,
@@ -130,6 +131,10 @@ export const api = {
   /** The account's own playlists (host session, or on the server computer without one). */
   spotifyPlaylists(token?: string): Promise<SpotifyPlaylistsResponse> {
     return request<SpotifyPlaylistsResponse>('GET', '/api/spotify/playlists', undefined, token, 20_000)
+  },
+  /** Host, after the game: the game's songs as a new private Spotify playlist (D-024). */
+  saveGamePlaylist(token: string): Promise<GamePlaylistResponse> {
+    return request<GamePlaylistResponse>('POST', '/api/spotify/game-playlist', undefined, token, 60_000)
   },
   roomPlaylists(token: string): Promise<{ playlists: RoomPlaylist[] }> {
     return request<{ playlists: RoomPlaylist[] }>('GET', '/api/spotify/room-playlists', undefined, token)
