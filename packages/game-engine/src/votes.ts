@@ -41,7 +41,7 @@ export function openNearMissVotes(ctx: Ctx, at: number): void {
     if (attempt.status !== 'resolved' || !findPlayer(s, attempt.playerId)) continue
     for (const c of attempt.voteCandidates) {
       if (attempt.verdicts[c.criterion] !== 'incorrect') continue
-      addVote(ctx, attempt, c.criterion, c.submitted, c.expected, 'close')
+      addVote(ctx, attempt, c.criterion, c.submitted, c.expected, c.kind ?? 'close')
     }
   }
   afterChange(ctx, at, true)

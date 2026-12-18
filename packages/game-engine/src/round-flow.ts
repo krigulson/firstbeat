@@ -549,6 +549,10 @@ export function submitAttempt(ctx: Ctx, answer: AnswerInput, at: number): void {
   const attempt = currentAttempt(round)
   if (!attempt || !round.track) throw new Error('No attempt to submit')
   if (attempt.status === 'locked') attempt.criteria = offeredCriteria(round, attempt.playerId)
+  if (s.settings.answerStyle === 'aloud') {
+    submitAloud(ctx, attempt, at)
+    return
+  }
   attempt.answer = sanitizeAnswer(answer, attempt.criteria)
   attempt.submittedAt = at
   const evaluations =
@@ -592,6 +596,33 @@ export function submitAttempt(ctx: Ctx, answer: AnswerInput, at: number): void {
   } else {
     finalizeAttempt(ctx, at)
   }
+}
+
+/**
+ * "Ütle valjusti" (D-024): the answer was said out loud, so the game cannot judge it. Every offered
+ * criterion is wrong for now and goes to a players' vote at the reveal, which follows at once — the
+ * others heard the answer, so there is no steal. No points, no penalty until a vote accepts.
+ */
+function submitAloud(ctx: Ctx, attempt: AttemptRecord, at: number): void {
+  const round = ctx.s.round!
+  const track = round.track!
+  const expected: Record<CriterionId, string> = {
+    title: track.title,
+    artist: track.artists.join(', '),
+    year: track.originalYear == null ? '' : String(track.originalYear),
+  }
+  attempt.answer = {}
+  attempt.submittedAt = at
+  attempt.verdicts = Object.fromEntries(attempt.criteria.map((c) => [c, 'incorrect' as const]))
+  attempt.voteCandidates = attempt.criteria
+    .filter((c) => expected[c] !== '')
+    .map((c) => ({ criterion: c, submitted: '', expected: expected[c], kind: 'aloud' as const }))
+  attempt.points = 0
+  attempt.speedBonus = 0
+  attempt.penalty = 0
+  attempt.awarded = []
+  attempt.status = 'resolved'
+  enterReveal(ctx, 'answered_aloud', at)
 }
 
 export function decideReview(

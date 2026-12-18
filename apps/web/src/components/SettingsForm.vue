@@ -30,7 +30,11 @@ const model = defineModel<RoomSettings>({ required: true })
 const playlists = defineModel<RoomPlaylist[]>('playlists', { default: () => [] })
 
 const props = withDefaults(
-  defineProps<{ showRoomName?: boolean; disabled?: boolean; /** The room has a connected Spotify account. */ spotifyConnected?: boolean }>(),
+  defineProps<{
+    showRoomName?: boolean
+    disabled?: boolean
+    /** The room has a connected Spotify account. */ spotifyConnected?: boolean
+  }>(),
   { showRoomName: true, disabled: false, spotifyConnected: false },
 )
 
@@ -63,17 +67,30 @@ const autoDj = computed<boolean>({
   },
 })
 /** Songs from the room's categories or from the host's own Spotify playlists (Spotify only). */
-const playlistsAvailable = computed(() => model.value.playbackMode === 'spotify' && props.spotifyConnected)
+const playlistsAvailable = computed(
+  () => model.value.playbackMode === 'spotify' && props.spotifyConnected,
+)
 const songSource = field('songSource')
 const songSourceOptions = computed(() => [
   { value: 'categories' as const, label: t('songSource.categories') },
   { value: 'playlists' as const, label: t('songSource.playlists') },
 ])
-const usePlaylists = computed(() => playlistsAvailable.value && model.value.songSource === 'playlists')
+const usePlaylists = computed(
+  () => playlistsAvailable.value && model.value.songSource === 'playlists',
+)
 const autoDjHint = computed(() =>
-  !autoDjAllowed.value ? t('settings.autoDjNeedsPlayback') : usePlaylists.value ? t('settings.autoDjHintPlaylists') : t('settings.autoDjHint'),
+  !autoDjAllowed.value
+    ? t('settings.autoDjNeedsPlayback')
+    : usePlaylists.value
+      ? t('settings.autoDjHintPlaylists')
+      : t('settings.autoDjHint'),
 )
 const validationMode = field('validationMode')
+const answerStyle = field('answerStyle')
+const answerStyleOptions = computed(() => [
+  { value: 'type' as const, label: t('answerStyles.type') },
+  { value: 'aloud' as const, label: t('answerStyles.aloud') },
+])
 const yearTolerance = field('yearTolerance')
 const stealingEnabled = field('stealingEnabled')
 const rebuzzAfterWrong = field('rebuzzAfterWrong')
@@ -99,7 +116,10 @@ const clipChoice = computed<number | 'custom'>({
 })
 const clipSec = field('clipDurationSec')
 const clipOptions = computed(() => [
-  ...CLIP_PRESETS.map((v) => ({ value: v as number | 'custom', label: t('common.seconds', { n: v }) })),
+  ...CLIP_PRESETS.map((v) => ({
+    value: v as number | 'custom',
+    label: t('common.seconds', { n: v }),
+  })),
   { value: 'custom' as const, label: t('settings.clipCustom') },
 ])
 
@@ -116,12 +136,17 @@ const speedMax = computed({
   },
 })
 
-const enabledCount = computed(() => CRITERION_IDS.filter((c) => model.value.criteria[c].enabled).length)
+const enabledCount = computed(
+  () => CRITERION_IDS.filter((c) => model.value.criteria[c].enabled).length,
+)
 
 function toggleCriterion(id: CriterionId): void {
   const cur = model.value.criteria[id]
   if (cur.enabled && enabledCount.value === 1) return // at least one criterion
-  model.value = { ...model.value, criteria: { ...model.value.criteria, [id]: { ...cur, enabled: !cur.enabled } } }
+  model.value = {
+    ...model.value,
+    criteria: { ...model.value.criteria, [id]: { ...cur, enabled: !cur.enabled } },
+  }
 }
 
 function setPoints(id: CriterionId, points: number): void {
@@ -129,7 +154,9 @@ function setPoints(id: CriterionId, points: number): void {
   model.value = { ...model.value, criteria: { ...model.value.criteria, [id]: { ...cur, points } } }
 }
 
-const djOptions = computed(() => DJ_ROTATION_RULES.map((r) => ({ value: r, label: t(`djRotation.${r}`) })))
+const djOptions = computed(() =>
+  DJ_ROTATION_RULES.map((r) => ({ value: r, label: t(`djRotation.${r}`) })),
+)
 const validationOptions = computed(() => [
   { value: 'dj_review' as const, label: t('validationModes.dj_review') },
   { value: 'automatic' as const, label: t('validationModes.automatic') },
@@ -201,15 +228,29 @@ const pts = (n: number) => t('common.pointsShort', { n })
           @click="pickMode(m.mode, m.available)"
         >
           <span class="fb-settings__mode-icon" :class="`is-${m.mode}`">
-            <AppIcon :name="m.mode === 'manual' ? 'speaker' : m.mode === 'demo' ? 'sparkles' : 'radio'" :size="20" />
+            <AppIcon
+              :name="m.mode === 'manual' ? 'speaker' : m.mode === 'demo' ? 'sparkles' : 'radio'"
+              :size="20"
+            />
           </span>
           <span class="fb-settings__mode-text">
             <span class="fb-settings__mode-title">
               {{ t(`playbackModes.${m.mode}`) }}
-              <AppPill v-if="m.mode === 'manual'" tone="success" size="sm">{{ t('playbackModes.recommended') }}</AppPill>
-              <AppPill v-else-if="m.mode === 'demo'" tone="muted" size="sm">{{ t('playbackModes.synthesized') }}</AppPill>
+              <AppPill v-if="m.mode === 'manual'" tone="success" size="sm">{{
+                t('playbackModes.recommended')
+              }}</AppPill>
+              <AppPill v-else-if="m.mode === 'demo'" tone="muted" size="sm">{{
+                t('playbackModes.synthesized')
+              }}</AppPill>
             </span>
-            <span class="fb-settings__mode-desc">{{ m.reason ?? t(m.mode === 'spotify' ? 'playbackModes.spotifyDescEnabled' : `playbackModes.${m.mode}Desc`) }}</span>
+            <span class="fb-settings__mode-desc">{{
+              m.reason ??
+              t(
+                m.mode === 'spotify'
+                  ? 'playbackModes.spotifyDescEnabled'
+                  : `playbackModes.${m.mode}Desc`,
+              )
+            }}</span>
           </span>
           <span class="fb-settings__radio" aria-hidden="true" />
         </button>
@@ -220,13 +261,43 @@ const pts = (n: number) => t('common.pointsShort', { n })
 
     <section v-if="playlistsAvailable" class="fb-settings__block" data-testid="song-source">
       <h3 class="fb-settings__h">{{ t('songSource.title') }}</h3>
-      <AppSegmented v-model="songSource" :label="t('songSource.title')" :options="songSourceOptions" />
+      <AppSegmented
+        v-model="songSource"
+        :label="t('songSource.title')"
+        :options="songSourceOptions"
+      />
       <PlaylistPicker v-if="usePlaylists" v-model="playlists" :disabled="disabled" />
     </section>
 
     <section class="fb-settings__block">
-      <SettingsRow icon="sparkles" :label="t('settings.autoDj')" :hint="autoDjHint" data-testid="auto-dj-row">
-        <AppToggle v-model="autoDj" :label="t('settings.autoDj')" hide-label :disabled="disabled || !autoDjAllowed" />
+      <SettingsRow
+        icon="mic"
+        :label="t('settings.answerStyle')"
+        :hint="t(`answerStyles.${answerStyle}Hint`)"
+        stacked
+        data-testid="answer-style-row"
+      >
+        <AppSegmented
+          v-model="answerStyle"
+          :label="t('settings.answerStyle')"
+          :options="answerStyleOptions"
+        />
+      </SettingsRow>
+    </section>
+
+    <section class="fb-settings__block">
+      <SettingsRow
+        icon="sparkles"
+        :label="t('settings.autoDj')"
+        :hint="autoDjHint"
+        data-testid="auto-dj-row"
+      >
+        <AppToggle
+          v-model="autoDj"
+          :label="t('settings.autoDj')"
+          hide-label
+          :disabled="disabled || !autoDjAllowed"
+        />
       </SettingsRow>
     </section>
 
@@ -278,36 +349,89 @@ const pts = (n: number) => t('common.pointsShort', { n })
       </div>
 
       <SettingsRow icon="equalizer" :label="t('settings.clipLength')" stacked>
-        <AppSegmented v-model="clipChoice" :label="t('settings.clipLength')" :options="clipOptions" />
+        <AppSegmented
+          v-model="clipChoice"
+          :label="t('settings.clipLength')"
+          :options="clipOptions"
+        />
       </SettingsRow>
       <div v-if="clipChoice === 'custom'" class="fb-settings__sub">
-        <AppStepper v-model="clipSec" :label="t('settings.clipLength')" :min="5" :max="30" :format="secs" :disabled="disabled" />
+        <AppStepper
+          v-model="clipSec"
+          :label="t('settings.clipLength')"
+          :min="5"
+          :max="30"
+          :format="secs"
+          :disabled="disabled"
+        />
       </div>
 
       <SettingsRow icon="bars" :label="t('settings.rounds')">
-        <AppStepper v-model="rounds" :label="t('settings.rounds')" :min="1" :max="50" :disabled="disabled" />
+        <AppStepper
+          v-model="rounds"
+          :label="t('settings.rounds')"
+          :min="1"
+          :max="50"
+          :disabled="disabled"
+        />
       </SettingsRow>
 
       <SettingsRow v-if="!autoDj" icon="swap" :label="t('settings.djRotation')" stacked>
-        <AppSelect v-model="djRotation" :label="t('settings.djRotation')" :options="djOptions" :disabled="disabled" />
+        <AppSelect
+          v-model="djRotation"
+          :label="t('settings.djRotation')"
+          :options="djOptions"
+          :disabled="disabled"
+        />
       </SettingsRow>
 
-      <SettingsRow icon="check-circle" :label="t('settings.stealing')" :hint="t('settings.stealingHint')">
-        <AppToggle v-model="stealingEnabled" :label="t('settings.stealing')" hide-label :disabled="disabled" />
+      <SettingsRow
+        icon="check-circle"
+        :label="t('settings.stealing')"
+        :hint="t('settings.stealingHint')"
+      >
+        <AppToggle
+          v-model="stealingEnabled"
+          :label="t('settings.stealing')"
+          hide-label
+          :disabled="disabled"
+        />
       </SettingsRow>
 
-      <SettingsRow icon="shuffle" :label="t('settings.randomClipStart')" :hint="t('settings.randomClipStartHint')">
-        <AppToggle v-model="randomClipStart" :label="t('settings.randomClipStart')" hide-label :disabled="disabled" />
+      <SettingsRow
+        icon="shuffle"
+        :label="t('settings.randomClipStart')"
+        :hint="t('settings.randomClipStartHint')"
+      >
+        <AppToggle
+          v-model="randomClipStart"
+          :label="t('settings.randomClipStart')"
+          hide-label
+          :disabled="disabled"
+        />
       </SettingsRow>
 
-      <button type="button" class="fb-settings__more" :aria-expanded="showAdvanced" @click="showAdvanced = !showAdvanced">
+      <button
+        type="button"
+        class="fb-settings__more"
+        :aria-expanded="showAdvanced"
+        @click="showAdvanced = !showAdvanced"
+      >
         {{ t('create.advanced') }}
         <AppIcon :name="showAdvanced ? 'chevron-up' : 'chevron-down'" :size="18" />
       </button>
 
       <div v-if="showAdvanced" class="fb-settings__advanced">
         <SettingsRow icon="timer" :label="t('settings.answerTime')">
-          <AppStepper v-model="answerTimeSec" :label="t('settings.answerTime')" :min="5" :max="60" :step="5" :format="secs" :disabled="disabled" />
+          <AppStepper
+            v-model="answerTimeSec"
+            :label="t('settings.answerTime')"
+            :min="5"
+            :max="60"
+            :step="5"
+            :format="secs"
+            :disabled="disabled"
+          />
         </SettingsRow>
         <SettingsRow icon="hourglass" :label="t('settings.selectionTime')">
           <AppStepper
@@ -320,10 +444,23 @@ const pts = (n: number) => t('common.pointsShort', { n })
             :disabled="disabled"
           />
         </SettingsRow>
-        <SettingsRow icon="eye" :label="t('settings.validationMode')" :hint="t(`validationModes.${validationMode}Hint`)" stacked>
-          <AppSegmented v-model="validationMode" :label="t('settings.validationMode')" :options="validationOptions" />
+        <SettingsRow
+          icon="eye"
+          :label="t('settings.validationMode')"
+          :hint="t(`validationModes.${validationMode}Hint`)"
+          stacked
+        >
+          <AppSegmented
+            v-model="validationMode"
+            :label="t('settings.validationMode')"
+            :options="validationOptions"
+          />
         </SettingsRow>
-        <SettingsRow v-if="model.criteria.year.enabled" icon="calendar" :label="t('settings.yearTolerance')">
+        <SettingsRow
+          v-if="model.criteria.year.enabled"
+          icon="calendar"
+          :label="t('settings.yearTolerance')"
+        >
           <AppStepper
             v-model="yearTolerance"
             :label="t('settings.yearTolerance')"
@@ -333,8 +470,18 @@ const pts = (n: number) => t('common.pointsShort', { n })
             :disabled="disabled"
           />
         </SettingsRow>
-        <SettingsRow v-if="model.stealingEnabled" icon="refresh" :label="t('settings.rebuzz')" :hint="t('settings.rebuzzHint')">
-          <AppToggle v-model="rebuzzAfterWrong" :label="t('settings.rebuzz')" hide-label :disabled="disabled" />
+        <SettingsRow
+          v-if="model.stealingEnabled"
+          icon="refresh"
+          :label="t('settings.rebuzz')"
+          :hint="t('settings.rebuzzHint')"
+        >
+          <AppToggle
+            v-model="rebuzzAfterWrong"
+            :label="t('settings.rebuzz')"
+            hide-label
+            :disabled="disabled"
+          />
         </SettingsRow>
         <SettingsRow icon="minus" :label="t('settings.penalty')">
           <AppStepper
@@ -346,15 +493,30 @@ const pts = (n: number) => t('common.pointsShort', { n })
             :disabled="disabled"
           />
         </SettingsRow>
-        <SettingsRow icon="bolt-outline" :label="t('settings.speedBonus')" :hint="t('settings.speedBonusHint', { n: speedMax })">
-          <AppToggle v-model="speedEnabled" :label="t('settings.speedBonus')" hide-label :disabled="disabled" />
+        <SettingsRow
+          icon="bolt-outline"
+          :label="t('settings.speedBonus')"
+          :hint="t('settings.speedBonusHint', { n: speedMax })"
+        >
+          <AppToggle
+            v-model="speedEnabled"
+            :label="t('settings.speedBonus')"
+            hide-label
+            :disabled="disabled"
+          />
         </SettingsRow>
         <div v-if="speedEnabled" class="fb-settings__sub">
-          <AppStepper v-model="speedMax" :label="t('settings.speedBonus')" :min="1" :max="20" :format="pts" :disabled="disabled" />
+          <AppStepper
+            v-model="speedMax"
+            :label="t('settings.speedBonus')"
+            :min="1"
+            :max="20"
+            :format="pts"
+            :disabled="disabled"
+          />
         </div>
       </div>
     </section>
-
   </div>
 </template>
 

@@ -31,6 +31,14 @@ export type DjMode = (typeof DJ_MODES)[number]
 export const SONG_SOURCES = ['categories', 'playlists'] as const
 export type SongSource = (typeof SONG_SOURCES)[number]
 
+/**
+ * type  – players type their answer (or pick from options) on the phone.
+ * aloud – "Ütle valjusti" (D-024): the buzzing player says the answer out loud in the room; at the
+ *         reveal everybody votes per criterion whether it was right. One answer per round, no steals.
+ */
+export const ANSWER_STYLES = ['type', 'aloud'] as const
+export type AnswerStyle = (typeof ANSWER_STYLES)[number]
+
 export const VALIDATION_MODES = ['automatic', 'dj_review'] as const
 export type ValidationMode = (typeof VALIDATION_MODES)[number]
 
@@ -70,6 +78,7 @@ export const roomSettingsSchema = z
     djRotation: z.enum(DJ_ROTATION_RULES),
     djMode: z.enum(DJ_MODES),
     songSource: z.enum(SONG_SOURCES),
+    answerStyle: z.enum(ANSWER_STYLES),
     validationMode: z.enum(VALIDATION_MODES),
     /** ±years accepted for the release year criterion. */
     yearTolerance: z.number().int().min(0).max(5),
@@ -124,6 +133,7 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   djRotation: 'winner_takes_dj',
   djMode: 'players',
   songSource: 'categories',
+  answerStyle: 'type',
   validationMode: 'dj_review',
   yearTolerance: 0,
   stealingEnabled: true,
@@ -154,6 +164,7 @@ export const roomSettingsPatchSchema = z
     djRotation: z.enum(DJ_ROTATION_RULES),
     djMode: z.enum(DJ_MODES),
     songSource: z.enum(SONG_SOURCES),
+    answerStyle: z.enum(ANSWER_STYLES),
     validationMode: z.enum(VALIDATION_MODES),
     yearTolerance: z.number().int().min(0).max(5),
     stealingEnabled: z.boolean(),

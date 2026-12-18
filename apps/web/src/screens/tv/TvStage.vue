@@ -57,8 +57,14 @@ function toggleEffects(): void {
 const displayUrl = computed(() => url.value.replace(/^https?:\/\//, ''))
 const dj = computed(() => playerById(state.value, round.value?.djId))
 const autoDj = computed(() => round.value?.djId === AUTO_DJ_ID)
-const answering = computed(() => playerById(state.value, round.value?.answeringPlayerId ?? round.value?.activeBuzz?.playerId))
-const { seconds: countdownSeconds } = useCountdown(() => (phase.value === 'COUNTDOWN' ? state.value.deadline : null), undefined, 50)
+const answering = computed(() =>
+  playerById(state.value, round.value?.answeringPlayerId ?? round.value?.activeBuzz?.playerId),
+)
+const { seconds: countdownSeconds } = useCountdown(
+  () => (phase.value === 'COUNTDOWN' ? state.value.deadline : null),
+  undefined,
+  50,
+)
 
 /** Criteria to show on the right: the round's, or the room settings' in the lobby. */
 const criteria = computed<PublicCriterion[]>(() => {
@@ -76,8 +82,12 @@ const latestAttempt = computed(() => {
   const list = round.value?.attempts ?? []
   return list[list.length - 1] ?? null
 })
-const isController = computed(() => room.isPlaybackController && state.value.settings.playbackMode === 'demo')
-const needsSound = computed(() => isController.value && (!playback.audioUnlocked || playback.needsUnlock))
+const isController = computed(
+  () => room.isPlaybackController && state.value.settings.playbackMode === 'demo',
+)
+const needsSound = computed(
+  () => isController.value && (!playback.audioUnlocked || playback.needsUnlock),
+)
 const fullBleed = computed(() => phase.value === 'GAME_COMPLETE' || phase.value === 'TRACK_REVEAL')
 const playing = computed(() => round.value?.playback.status === 'playing')
 </script>
@@ -92,8 +102,14 @@ const playing = computed(() => round.value?.playback.status === 'playing')
       </div>
       <div class="fb-tv__round">
         <template v-if="round">
-          <span class="fb-num">{{ t('game.round', { n: round.number, total: state.totalRounds }) }}</span>
-          <ProgressBar :value="round.number / Math.max(1, state.totalRounds)" :label="t('game.round', { n: round.number, total: state.totalRounds })" :height="5" />
+          <span class="fb-num">{{
+            t('game.round', { n: round.number, total: state.totalRounds })
+          }}</span>
+          <ProgressBar
+            :value="round.number / Math.max(1, state.totalRounds)"
+            :label="t('game.round', { n: round.number, total: state.totalRounds })"
+            :height="5"
+          />
         </template>
         <span v-else>{{ t('phases.LOBBY') }}</span>
       </div>
@@ -111,7 +127,9 @@ const playing = computed(() => round.value?.playback.status === 'playing')
           :players="state.players"
           :previous-ranks="state.previousRanks"
           :show-changes="phase === 'ROUND_COMPLETE'"
-          :round-points="phase === 'ROUND_COMPLETE' ? (room.lastReveal?.reveal.roundPoints ?? null) : null"
+          :round-points="
+            phase === 'ROUND_COMPLETE' ? (room.lastReveal?.reveal.roundPoints ?? null) : null
+          "
           size="lg"
           :limit="8"
         />
@@ -143,7 +161,13 @@ const playing = computed(() => round.value?.playback.status === 'playing')
           <div class="fb-tv__focus">
             <PlayerAvatar v-if="dj" :avatar="dj.avatar" :size="200" dj highlight />
             <p class="fb-tv__headline">
-              {{ autoDj ? t('autoDj.picking') : phase === 'DJ_SELECTION' ? t('djAnnounce.other', { name: dj?.name ?? '' }) : t('tv.picking', { name: dj?.name ?? '' }) }}
+              {{
+                autoDj
+                  ? t('autoDj.picking')
+                  : phase === 'DJ_SELECTION'
+                    ? t('djAnnounce.other', { name: dj?.name ?? '' })
+                    : t('tv.picking', { name: dj?.name ?? '' })
+              }}
             </p>
             <CountdownRing
               v-if="phase === 'TRACK_SELECTION' && !round?.trackSelected"
@@ -157,13 +181,23 @@ const playing = computed(() => round.value?.playback.status === 'playing')
         </template>
 
         <template v-else-if="phase === 'COUNTDOWN'">
-          <p class="fb-tv__count fb-num">{{ countdownSeconds > 0 ? countdownSeconds : t('game.countdownGo') }}</p>
+          <p class="fb-tv__count fb-num">
+            {{ countdownSeconds > 0 ? countdownSeconds : t('game.countdownGo') }}
+          </p>
         </template>
 
-        <template v-else-if="phase === 'PREPARING_PLAYBACK' || phase === 'LISTENING' || phase === 'STEAL'">
+        <template
+          v-else-if="phase === 'PREPARING_PLAYBACK' || phase === 'LISTENING' || phase === 'STEAL'"
+        >
           <AudioVisualizer :size="460" :active="playing" />
           <p class="fb-tv__headline">
-            {{ phase === 'STEAL' ? t('game.stealTitle') : phase === 'PREPARING_PLAYBACK' ? t('preparing.title') : t('game.listen') }}
+            {{
+              phase === 'STEAL'
+                ? t('game.stealTitle')
+                : phase === 'PREPARING_PLAYBACK'
+                  ? t('preparing.title')
+                  : t('game.listen')
+            }}
           </p>
           <ClipProgress v-if="phase !== 'PREPARING_PLAYBACK'" size="lg" />
         </template>
@@ -175,7 +209,9 @@ const playing = computed(() => round.value?.playback.status === 'playing')
               {{
                 phase === 'BUZZ_LOCKED'
                   ? t('game.buzzLocked', { name: answering?.name ?? '' })
-                  : t('tv.answering', { name: answering?.name ?? '' })
+                  : state.settings.answerStyle === 'aloud'
+                    ? t('game.waitingForAloud', { name: answering?.name ?? '' })
+                    : t('tv.answering', { name: answering?.name ?? '' })
               }}
             </p>
             <p v-if="phase === 'BUZZ_LOCKED' && round?.activeBuzz" class="fb-tv__sub fb-num">
@@ -195,18 +231,29 @@ const playing = computed(() => round.value?.playback.status === 'playing')
           <div class="fb-tv__focus">
             <PlayerAvatar v-if="answering" :avatar="answering.avatar" :size="140" />
             <p v-if="!latestAttempt || latestAttempt.pendingReview" class="fb-tv__headline">
-              {{ latestAttempt?.pendingReview ? t('validation.waitingForDj') : t('validation.checking') }}
+              {{
+                latestAttempt?.pendingReview
+                  ? t('validation.waitingForDj')
+                  : t('validation.checking')
+              }}
             </p>
             <template v-else>
               <p class="fb-tv__headline" :class="latestAttempt.points > 0 ? 'is-good' : 'is-bad'">
-                {{ latestAttempt.points > 0 ? t('dj.pointsEarned', { n: latestAttempt.points }, latestAttempt.points) : t('validation.incorrect') }}
+                {{
+                  latestAttempt.points > 0
+                    ? t('dj.pointsEarned', { n: latestAttempt.points }, latestAttempt.points)
+                    : t('validation.incorrect')
+                }}
               </p>
               <ul class="fb-tv__verdicts">
                 <template v-for="c in CRITERION_IDS" :key="c">
                   <li v-if="latestAttempt.verdicts[c]" :class="`is-${latestAttempt.verdicts[c]}`">
                     <AppIcon :name="CRITERION_ICONS[c]" :size="26" />
                     {{ t(`criteria.${c}`) }}
-                    <AppIcon :name="latestAttempt.verdicts[c] === 'correct' ? 'check' : 'x'" :size="26" />
+                    <AppIcon
+                      :name="latestAttempt.verdicts[c] === 'correct' ? 'check' : 'x'"
+                      :size="26"
+                    />
                   </li>
                 </template>
               </ul>
@@ -222,7 +269,12 @@ const playing = computed(() => round.value?.playback.status === 'playing')
           <div class="fb-tv__focus">
             <AppIcon name="trophy" :size="90" class="fb-tv__trophy" />
             <p class="fb-tv__headline">{{ t('roundComplete.title', { n: round?.number ?? 0 }) }}</p>
-            <CountdownRing :deadline="state.deadline" :total-ms="TIMING.roundCompleteMs" :size="72" :urgent-at="0" />
+            <CountdownRing
+              :deadline="state.deadline"
+              :total-ms="TIMING.roundCompleteMs"
+              :size="72"
+              :urgent-at="0"
+            />
           </div>
         </template>
 
@@ -274,7 +326,13 @@ const playing = computed(() => round.value?.playback.status === 'playing')
         <AppIcon name="sparkles" :size="16" />
         {{ effects === 'lite' ? t('tv.effectsLite') : t('tv.effectsFull') }}
       </button>
-      <button v-if="fullscreen.supported" type="button" class="fb-tv__exit" data-testid="tv-fullscreen" @click="fullscreen.toggle()">
+      <button
+        v-if="fullscreen.supported"
+        type="button"
+        class="fb-tv__exit"
+        data-testid="tv-fullscreen"
+        @click="fullscreen.toggle()"
+      >
         <AppIcon :name="fullscreen.active.value ? 'x' : 'tv'" :size="16" />
         {{ fullscreen.active.value ? t('tv.exitFullscreen') : t('tv.fullscreen') }}
       </button>

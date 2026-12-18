@@ -21,14 +21,28 @@ const isManualDj = computed(() => room.publicState?.settings.playbackMode === 'm
     <div class="fb-waitans__stage" aria-live="polite">
       <div class="fb-waitans__who">
         <PlayerAvatar v-if="player" :avatar="player.avatar" :size="104" highlight />
-        <CountdownRing class="fb-waitans__ring" :deadline="room.publicState?.deadline ?? null" :total-ms="totalMs" :size="56" />
+        <CountdownRing
+          class="fb-waitans__ring"
+          :deadline="room.publicState?.deadline ?? null"
+          :total-ms="totalMs"
+          :size="56"
+        />
       </div>
-      <h1 class="fb-waitans__title">{{ t('game.waitingForAnswer', { name: player?.name ?? '' }) }}</h1>
+      <h1 class="fb-waitans__title">
+        {{
+          room.publicState?.settings.answerStyle === 'aloud'
+            ? t('game.waitingForAloud', { name: player?.name ?? '' })
+            : t('game.waitingForAnswer', { name: player?.name ?? '' })
+        }}
+      </h1>
       <span class="fb-waitans__dots" aria-hidden="true"><span /><span /><span /></span>
     </div>
     <div class="fb-waitans__crit">
       <p class="fb-eyebrow">{{ t('game.remaining') }}</p>
-      <CriteriaCards :criteria="room.round?.criteria ?? []" :players="room.publicState?.players ?? []" />
+      <CriteriaCards
+        :criteria="room.round?.criteria ?? []"
+        :players="room.publicState?.players ?? []"
+      />
     </div>
   </section>
 </template>

@@ -301,6 +301,11 @@ points, round points, `nextDjId` — `null` in the last round — and `endReason
 played list. Emit `round_revealed`. Then ROUND_COMPLETE shows the leaderboard (`previousRanks` = ranks
 at the start of the round). Unfinished attempts of a skipped round are discarded.
 
+**"Ütle valjusti" (D-024).** With `settings.answerStyle === 'aloud'` SUBMIT_ANSWER (any payload) or
+the ANSWERING deadline resolves the attempt with every offered criterion `incorrect`, 0 points, and goes
+straight to TRACK_REVEAL (`endReason: 'answered_aloud'`, no steal); each criterion becomes an `'aloud'`
+vote (accepted only with more yes than no).
+
 **Answer votes (D-024).** Only now — when everybody sees the answer anyway — the players may vote:
 - every unreviewed near miss of a player still in the room opens a `'close'` vote;
 - the answering player may dispute (`DISPUTE_ANSWER`) each criterion the game judged wrong, once

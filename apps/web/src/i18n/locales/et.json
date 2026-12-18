@@ -149,7 +149,8 @@
     "autoDj": "Auto DJ",
     "autoDjHint": "Mäng valib lood ise ja kõik mängijad saavad arvata. Kategooriad kehtivad.",
     "autoDjNeedsPlayback": "Auto DJ vajab Spotify või demoheli: käsitsi režiimis peab keegi loo ise mängima panema.",
-    "autoDjHintPlaylists": "Mäng valib lood sinu playlistidest ja kõik mängijad saavad arvata."
+    "autoDjHintPlaylists": "Mäng valib lood sinu playlistidest ja kõik mängijad saavad arvata.",
+    "answerStyle": "Vastamisviis"
   },
   "categories": {
     "free": "Vaba valik",
@@ -368,7 +369,8 @@
     "stealEligible": "Sinu võimalus — vajuta ja võta üle!",
     "stealNotEligible": "Seekord sa üle võtta ei saa.",
     "autoSelected": "Aeg sai otsa — FIRSTBEAT valis loo.",
-    "trackLocked": "Lugu on valitud!"
+    "trackLocked": "Lugu on valitud!",
+    "waitingForAloud": "{name} vastab valjusti — kuulake!"
   },
   "djAnnounce": {
     "title": "Uus DJ",
@@ -452,7 +454,10 @@
     "yearMinus1": "Aasta −1",
     "yearPlus1": "Aasta +1",
     "yearPlus10": "Aasta +10",
-    "yearTapHint": "Vajuta nuppe, et aasta valida"
+    "yearTapHint": "Vajuta nuppe, et aasta valida",
+    "aloudTitle": "Ütle vastus valjusti!",
+    "aloudHint": "Ütle, mida tead, ja vajuta „Valmis“. Vooru lõpus hääletavad teised.",
+    "aloudDone": "Valmis"
   },
   "validation": {
     "checking": "Kontrollin vastust…",
@@ -487,7 +492,8 @@
       "no_eligible_players": "Rohkem ülevõtjaid polnud.",
       "time_expired": "Aeg sai otsa.",
       "skipped": "Voor jäeti vahele.",
-      "playback_failed": "Esitus ebaõnnestus — voor jäeti vahele."
+      "playback_failed": "Esitus ebaõnnestus — voor jäeti vahele.",
+      "answered_aloud": "Vastati valjusti — nüüd hääletage!"
     },
     "answered": "vastas „{text}“",
     "didYouKnow": "Kas teadsid?",
@@ -756,7 +762,12 @@
     "accepted": "Loeti õigeks (+{n}p)",
     "rejected": "Jäi valeks",
     "disputeAsk": "Kas mäng eksis?",
-    "disputeButton": "{criterion}: „{text}“ oli õige!"
+    "disputeButton": "{criterion}: „{text}“ oli õige!",
+    "aloud": {
+      "title": "Kas {name} ütles õige loo nime?",
+      "artist": "Kas {name} ütles õige esitaja?",
+      "year": "Kas {name} ütles õige aasta?"
+    }
   },
   "reactions": {
     "title": "Reaktsioonid",
@@ -778,5 +789,11 @@
     "unlock": "Luba taustamuusika",
     "phoneToggle": "Taustamuusika selles telefonis",
     "phoneHint": "Mängib voorude vahel. Teleris on see vaikimisi sees."
+  },
+  "answerStyles": {
+    "type": "⌨️ Trüki",
+    "aloud": "🗣️ Ütle valjusti",
+    "typeHint": "Vastaja trükib vastuse või valib variantidest.",
+    "aloudHint": "Vastaja ütleb vastuse toas valjusti, vooru lõpus hääletavad teised. Üks vastaja vooru kohta."
   }
 }

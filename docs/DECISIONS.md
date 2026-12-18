@@ -279,3 +279,9 @@ Feedback from the first evening with friends, agreed with the owner item by item
   their turn. The owner chose the SAME points as typing, so typing vs choosing is a per-device
   preference ("⌨️ Trüki / 👆 Vali variantidest", remembered). The year gets a −10/−1/+1/+10 stepper
   starting in the middle of the room's decade (public info) or 2000.
+- **"Ütle valjusti" (answer style `aloud`).** Room setting "Vastamisviis: Trüki / Ütle valjusti". The
+  buzzing player says the answer in the room and taps "Valmis" (or the time runs out); the game
+  cannot judge speech, so every offered criterion goes to an `'aloud'` vote at the reveal, which follows
+  at once — the others heard the answer, so there is no steal (one answer per round). Owner's rule:
+  a criterion counts only when more players vote yes than no (silence = wrong); no penalty until then.
+  The vote re-scores like the others (points, speed bonus); the DJ votes too.

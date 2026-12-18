@@ -247,3 +247,50 @@ describe('track facts (D-024)', () => {
   })
 })
 
+
+describe('"Ütle valjusti" — answers said out loud (D-024)', () => {
+  function aloudReveal(settings: RoomSettingsPatch = {}) {
+    const h = new Harness({ settings: { answerStyle: 'aloud', stealingEnabled: true, ...settings } })
+    h.start()
+    h.toListening(makeTrack(0))
+    const [answerer, ...rest] = h.nonDj()
+    h.buzzAndAnswerPhase(answerer!)
+    h.ok({ type: 'SUBMIT_ANSWER', playerId: answerer!, attemptId: h.priv(answerer!).answer!.attemptId, answer: {} })
+    return { h, answerer: answerer!, voters: [...rest, h.dj()] }
+  }
+
+  it('goes straight to the reveal (no steal) with one vote per criterion', () => {
+    const { h, answerer } = aloudReveal()
+    expect(h.phase()).toBe('TRACK_REVEAL')
+    expect(h.round().reveal!.endReason).toBe('answered_aloud')
+    expect(h.round().reveal!.votes.map((v) => [v.kind, v.criterion, v.playerId])).toEqual([
+      ['aloud', 'title', answerer],
+      ['aloud', 'artist', answerer],
+      ['aloud', 'year', answerer],
+    ])
+    expect(h.events('answer_result')).toEqual([])
+  })
+
+  it('a criterion counts only when more players vote yes than no', () => {
+    const { h, answerer, voters } = aloudReveal()
+    const [title, artist] = h.round().reveal!.votes
+    for (const v of voters) h.ok({ type: 'VOTE_ANSWER', by: v, voteId: title!.voteId, accept: true })
+    h.ok({ type: 'VOTE_ANSWER', by: voters[0]!, voteId: artist!.voteId, accept: true })
+    h.ok({ type: 'VOTE_ANSWER', by: voters[1]!, voteId: artist!.voteId, accept: false })
+    h.next() // deadline: artist is a tie → wrong; year nobody voted → wrong
+    const votes = h.round().reveal!.votes
+    expect(votes.map((v) => v.result)).toEqual(['accepted', 'rejected', 'rejected'])
+    expect(h.pub().players.find((p) => p.id === answerer)!.score).toBe(10)
+  })
+
+  it('timing out without pressing "Valmis" still goes to the vote', () => {
+    const h = new Harness({ settings: { answerStyle: 'aloud' } })
+    h.start()
+    h.toListening(makeTrack(0))
+    const [answerer] = h.nonDj()
+    h.buzzAndAnswerPhase(answerer!)
+    h.next()
+    expect(h.phase()).toBe('TRACK_REVEAL')
+    expect(h.round().reveal!.votes).toHaveLength(3)
+  })
+})

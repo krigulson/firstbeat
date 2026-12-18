@@ -293,6 +293,8 @@ function assertEngineState(data: unknown): asserts data is EngineState {
 
 /** Fills fields added after a snapshot was written (additive, same schemaVersion). */
 function normalizeState(s: EngineState): void {
+  const settings = s.settings as Partial<EngineState['settings']>
+  settings.answerStyle ??= 'type'
   const round = s.round as (Partial<EngineState['round']> & Record<string, unknown>) | null
   if (!round) return
   round.suggestionsRequestId ??= null

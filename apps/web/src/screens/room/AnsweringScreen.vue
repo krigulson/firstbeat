@@ -33,6 +33,7 @@ const totalMs = computed(() => (room.publicState?.settings.answerTimeSec ?? 15) 
 const { remainingMs } = useCountdown(() => answer.value?.deadline ?? null, undefined, 100)
 
 // ── multiple choice (D-024): same points as typing, a per-device preference ──
+const aloud = computed(() => room.publicState?.settings.answerStyle === 'aloud')
 const options = computed(() => answer.value?.options ?? null)
 const hasOptions = computed(
   () => !!options.value && (!!options.value.title || !!options.value.artist),
@@ -142,6 +143,27 @@ const PLACEHOLDERS: Record<CriterionId, string> = {
     <div v-if="answer?.submitted" class="fb-answer__sent" role="status">
       <AppIcon name="check-circle" :size="44" />
       <p>{{ t('answer.submitted') }}</p>
+    </div>
+
+    <div v-else-if="aloud" class="fb-answer__aloud" data-testid="answer-aloud">
+      <p class="fb-answer__aloud-icon" aria-hidden="true">🗣️</p>
+      <p class="fb-answer__aloud-title">{{ t('answer.aloudTitle') }}</p>
+      <ul class="fb-answer__aloud-list">
+        <li v-for="c in criteria" :key="c">
+          <AppIcon :name="CRITERION_ICONS[c]" :size="18" /> {{ t(LABELS[c]) }}
+        </li>
+      </ul>
+      <p class="fb-answer__hint">{{ t('answer.aloudHint') }}</p>
+      <AppButton
+        variant="success"
+        size="lg"
+        block
+        icon-right="check"
+        :loading="sending"
+        @click="submit"
+      >
+        {{ t('answer.aloudDone') }}
+      </AppButton>
     </div>
 
     <form v-else class="fb-answer__form" novalidate autocomplete="off" @submit.prevent="submit">
@@ -338,6 +360,42 @@ const PLACEHOLDERS: Record<CriterionId, string> = {
 }
 .fb-answer__year-value.is-unset {
   opacity: 0.4;
+}
+.fb-answer__aloud {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.fb-answer__aloud-icon {
+  font-size: 4rem;
+  line-height: 1;
+  animation: fb-pop-in 0.4s var(--fb-ease-spring) both;
+}
+.fb-answer__aloud-title {
+  font-family: var(--fb-font-display);
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.fb-answer__aloud-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fb-answer__aloud-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--fb-border);
+  background: rgba(36, 28, 61, 0.7);
+  font-weight: 600;
 }
 .fb-answer__hint {
   text-align: center;

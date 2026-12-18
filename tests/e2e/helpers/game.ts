@@ -252,6 +252,8 @@ export interface TestSettings {
   playback?: 'demo' | 'manual'
   /** Auto DJ: the game picks every song and everyone guesses (needs demo playback). Default off. */
   autoDj?: boolean
+  /** "Ütle valjusti": answers said out loud, voted at the reveal. Default 'type'. */
+  answerStyle?: 'type' | 'aloud'
 }
 
 /** Sets an AppStepper to `target` (or its minimum) through its −/+ buttons. */
@@ -312,6 +314,14 @@ export async function fillCreateForm(page: Page, t: T, s: TestSettings = {}): Pr
   })
   await mode.click()
   await expect(mode).toHaveAttribute('aria-checked', 'true')
+
+  if (s.answerStyle === 'aloud') {
+    const aloud = page
+      .getByRole('radiogroup', { name: t('settings.answerStyle') })
+      .getByRole('radio', { name: t('answerStyles.aloud') })
+    await aloud.click()
+    await expect(aloud).toHaveAttribute('aria-checked', 'true')
+  }
 
   if (s.autoDj) {
     const autoDj = page.getByRole('switch', { name: t('settings.autoDj'), exact: true })

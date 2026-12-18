@@ -118,8 +118,9 @@ export interface RevealAttempt {
 /**
  * 'close': the game was unsure (a near miss nobody reviewed) — accepted unless more players vote no.
  * 'dispute': the answering player says the game was wrong — accepted only if more players vote yes.
+ * 'aloud': the answer was said out loud ("Ütle valjusti") — accepted only if more players vote yes.
  */
-export type AnswerVoteKind = 'close' | 'dispute'
+export type AnswerVoteKind = 'close' | 'dispute' | 'aloud'
 
 /** A players' vote on one answer, held during TRACK_REVEAL (D-024). Closes at the phase deadline. */
 export interface AnswerVote {
@@ -158,7 +159,7 @@ export interface RevealInfo {
   /** "Did you know?" — null when none was found (the client then builds one from the year). */
   fact: TrackFact | null
   /** Why the round ended. */
-  endReason: 'all_resolved' | 'no_eligible_players' | 'time_expired' | 'skipped' | 'playback_failed'
+  endReason: 'all_resolved' | 'no_eligible_players' | 'time_expired' | 'skipped' | 'playback_failed' | 'answered_aloud'
 }
 
 export interface PublicRound {

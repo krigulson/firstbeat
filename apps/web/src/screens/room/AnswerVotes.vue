@@ -10,7 +10,10 @@ import { playerById } from '@/lib/game'
 import { useRoomStore } from '@/stores/room'
 
 /** Players' votes on near-miss / disputed answers at the reveal (D-024). `readonly` on the TV. */
-const props = withDefaults(defineProps<{ readonly?: boolean; wide?: boolean }>(), { readonly: false, wide: false })
+const props = withDefaults(defineProps<{ readonly?: boolean; wide?: boolean }>(), {
+  readonly: false,
+  wide: false,
+})
 
 const room = useRoomStore()
 const { t } = useI18n()
@@ -63,7 +66,11 @@ async function dispute(attemptId: string, criterion: CriterionId): Promise<void>
 </script>
 
 <template>
-  <div v-if="votes.length || disputable.length" class="fb-votes" :class="{ 'fb-votes--wide': wide }">
+  <div
+    v-if="votes.length || disputable.length"
+    class="fb-votes"
+    :class="{ 'fb-votes--wide': wide }"
+  >
     <AppCard
       v-for="v in votes"
       :key="v.voteId"
@@ -79,13 +86,21 @@ async function dispute(attemptId: string, criterion: CriterionId): Promise<void>
           {{
             v.kind === 'close'
               ? t('votes.closeTitle', { name: player(v.playerId)?.name ?? '' })
-              : t('votes.disputeTitle', { name: player(v.playerId)?.name ?? '' })
+              : v.kind === 'aloud'
+                ? t(`votes.aloud.${v.criterion}`, { name: player(v.playerId)?.name ?? '' })
+                : t('votes.disputeTitle', { name: player(v.playerId)?.name ?? '' })
           }}
         </h3>
-        <CountdownRing v-if="v.result === 'open'" :deadline="deadline" :total-ms="12000" :size="36" :urgent-at="3" />
+        <CountdownRing
+          v-if="v.result === 'open'"
+          :deadline="deadline"
+          :total-ms="12000"
+          :size="36"
+          :urgent-at="3"
+        />
       </div>
       <dl class="fb-vote__cmp">
-        <div>
+        <div v-if="v.kind !== 'aloud'">
           <dt>{{ t('votes.answered', { criterion: t(`criteria.${v.criterion}`) }) }}</dt>
           <dd class="fb-vote__submitted">„{{ v.submitted }}“</dd>
         </div>
@@ -122,7 +137,9 @@ async function dispute(attemptId: string, criterion: CriterionId): Promise<void>
           <span v-if="v.playerId === me">{{ t('votes.othersVoting') }}</span>
           <span class="fb-num">👍 {{ v.yesBy.length }} · 👎 {{ v.noBy.length }}</span>
         </p>
-        <p class="fb-vote__rule">{{ v.kind === 'close' ? t('votes.ruleClose') : t('votes.ruleDispute') }}</p>
+        <p class="fb-vote__rule">
+          {{ v.kind === 'close' ? t('votes.ruleClose') : t('votes.ruleDispute') }}
+        </p>
       </template>
       <p v-else class="fb-vote__result" role="status">
         {{ v.result === 'accepted' ? t('votes.accepted', { n: v.points }) : t('votes.rejected') }}

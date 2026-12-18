@@ -143,7 +143,7 @@ export interface AttemptRecord {
    * Near misses nobody reviewed (no DJ, DJ timed out / absent): rejected for now, voted on by the
    * players at TRACK_REVEAL (D-024). Engine-internal until then.
    */
-  voteCandidates: Array<{ criterion: CriterionId; submitted: string; expected: string }>
+  voteCandidates: Array<{ criterion: CriterionId; submitted: string; expected: string; kind?: 'close' | 'aloud' }>
   points: number
   speedBonus: number
   penalty: number

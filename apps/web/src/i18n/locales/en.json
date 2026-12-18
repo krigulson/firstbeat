@@ -149,7 +149,8 @@
     "autoDj": "Auto DJ",
     "autoDjHint": "The game picks the songs and every player guesses. Categories apply.",
     "autoDjNeedsPlayback": "Auto DJ needs Spotify or demo audio: in manual mode someone has to play the song.",
-    "autoDjHintPlaylists": "The game picks the songs from your playlists and every player guesses."
+    "autoDjHintPlaylists": "The game picks the songs from your playlists and every player guesses.",
+    "answerStyle": "Answer style"
   },
   "categories": {
     "free": "Free choice",
@@ -368,7 +369,8 @@
     "stealEligible": "Your chance — buzz to steal!",
     "stealNotEligible": "You can't buzz in this steal.",
     "autoSelected": "Time ran out — FIRSTBEAT picked a song.",
-    "trackLocked": "Song locked in!"
+    "trackLocked": "Song locked in!",
+    "waitingForAloud": "{name} answers out loud — listen!"
   },
   "djAnnounce": {
     "title": "New DJ",
@@ -452,7 +454,10 @@
     "yearMinus1": "Year −1",
     "yearPlus1": "Year +1",
     "yearPlus10": "Year +10",
-    "yearTapHint": "Tap the buttons to pick a year"
+    "yearTapHint": "Tap the buttons to pick a year",
+    "aloudTitle": "Say your answer out loud!",
+    "aloudHint": "Say what you know and tap \"Done\". The others vote at the end of the round.",
+    "aloudDone": "Done"
   },
   "validation": {
     "checking": "Checking the answer…",
@@ -487,7 +492,8 @@
       "no_eligible_players": "No one left to steal.",
       "time_expired": "Time ran out.",
       "skipped": "Round skipped.",
-      "playback_failed": "Playback failed — round skipped."
+      "playback_failed": "Playback failed — round skipped.",
+      "answered_aloud": "Answered out loud — now vote!"
     },
     "answered": "answered “{text}”",
     "didYouKnow": "Did you know?",
@@ -756,7 +762,12 @@
     "accepted": "Counted as right (+{n}p)",
     "rejected": "Stays wrong",
     "disputeAsk": "Did the game get it wrong?",
-    "disputeButton": "{criterion}: “{text}” was right!"
+    "disputeButton": "{criterion}: “{text}” was right!",
+    "aloud": {
+      "title": "Did {name} say the right title?",
+      "artist": "Did {name} say the right artist?",
+      "year": "Did {name} say the right year?"
+    }
   },
   "reactions": {
     "title": "Reactions",
@@ -778,5 +789,11 @@
     "unlock": "Enable background music",
     "phoneToggle": "Background music on this phone",
     "phoneHint": "Plays between rounds. On by default on the TV."
+  },
+  "answerStyles": {
+    "type": "⌨️ Type",
+    "aloud": "🗣️ Say it out loud",
+    "typeHint": "The answering player types or picks from options.",
+    "aloudHint": "The answering player says the answer out loud; the others vote at the end of the round. One answer per round."
   }
 }
