@@ -26,6 +26,7 @@ import ValidationScreen from './ValidationScreen.vue'
 import WaitingForAnswerScreen from './WaitingForAnswerScreen.vue'
 import WaitingForDjScreen from './WaitingForDjScreen.vue'
 import ReactionLayer from '@/components/ReactionLayer.vue'
+import QueueSheet from './QueueSheet.vue'
 
 const emit = defineEmits<{ leave: []; home: [] }>()
 
@@ -72,7 +73,9 @@ const screen = computed<StageScreen | null>(() => {
     case 'BUZZ_LOCKED':
       return 'locked'
     case 'ANSWERING':
-      return room.privateState?.answer && s.round?.answeringPlayerId === room.participantId ? 'answering' : 'waitAnswer'
+      return room.privateState?.answer && s.round?.answeringPlayerId === room.participantId
+        ? 'answering'
+        : 'waitAnswer'
     case 'ANSWER_VALIDATION':
       return 'validation'
     case 'TRACK_REVEAL':
@@ -110,23 +113,40 @@ const showHeader = computed(() => {
   const s = screen.value
   return s != null && !['lobby', 'announce', 'answering', 'final', 'aborted', 'pick'].includes(s)
 })
-const showCategory = computed(() => screen.value !== 'roundComplete' && screen.value !== 'suspended')
+const showCategory = computed(
+  () => screen.value !== 'roundComplete' && screen.value !== 'suspended',
+)
 </script>
 
 <template>
   <div class="fb-stage" :data-screen="screen">
-    <GameHeader v-if="showHeader" :show-category="showCategory" @menu="menuOpen = true" @leaderboard="boardOpen = true" />
+    <GameHeader
+      v-if="showHeader"
+      :show-category="showCategory"
+      @menu="menuOpen = true"
+      @leaderboard="boardOpen = true"
+    />
     <div class="fb-stage__body">
       <Transition name="fb-screen" mode="out-in">
         <LobbyScreen v-if="screen === 'lobby'" key="lobby" @leave="emit('leave')" />
         <FinalResultsScreen v-else-if="screen === 'final'" key="final" @leave="emit('leave')" />
-        <SessionEndedScreen v-else-if="screen === 'aborted'" key="aborted" kind="aborted" @home="emit('home')" />
+        <SessionEndedScreen
+          v-else-if="screen === 'aborted'"
+          key="aborted"
+          kind="aborted"
+          @home="emit('home')"
+        />
         <component :is="SCREENS[screen]" v-else-if="screen" :key="screen" />
       </Transition>
     </div>
-    <HostMenuSheet v-model:open="menuOpen" @leave="emit('leave')" @change-controller="pickerOpen = true" />
+    <HostMenuSheet
+      v-model:open="menuOpen"
+      @leave="emit('leave')"
+      @change-controller="pickerOpen = true"
+    />
     <LeaderboardSheet v-model:open="boardOpen" />
     <ControllerPickerSheet v-model:open="pickerOpen" />
+    <QueueSheet />
     <ReactionLayer size="phone" />
   </div>
 </template>

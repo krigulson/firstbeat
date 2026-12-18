@@ -78,7 +78,11 @@ const trackId = z.string().min(1).max(160)
 export const djSelectTrackSchema = z.union([
   z.object({ candidateId: trackId }).strict(),
   z.object({ custom: customTrackSchema }).strict(),
+  z.object({ queuedTrackId: trackId }).strict(),
 ])
+export const queueSearchSchema = z.object({ query: displayText(1, SEARCH_QUERY_MAX_LENGTH) }).strict()
+export const queueAddSchema = z.object({ candidateId: trackId }).strict()
+export const queueRemoveSchema = z.object({ trackId }).strict()
 
 export const djReviewSchema = z.object({ reviewId: id, accept: z.boolean() })
 export const reactionSchema = z.object({ emoji: z.enum(REACTION_EMOJIS) }).strict()

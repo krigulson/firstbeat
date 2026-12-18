@@ -215,6 +215,54 @@ describe.skipIf(!ENGINE_READY)('Gameplay with the real engine', () => {
     expect(after.players.find((p) => p.id === guesser!.id)!.score).toBe(15)
   })
 
+  it('"Minu järjekord": players prepare songs for their DJ turn; search is locked while a clip plays (D-024)', async () => {
+    const h = await game({ playerCount: 3, settings: { stealingEnabled: false, rounds: 3, djRotation: 'round_robin' } })
+    const [p1] = h.players
+    // Lobby: search and queue two songs.
+    const found = await p1!.request('queue:search', { query: 'Zyxtitle' })
+    expect(found.ok).toBe(true)
+    const results = found.ok ? found.data.results : []
+    expect(results.length).toBeGreaterThan(2)
+    // The last result: the other DJs pick their first suggestion, so this one stays unplayed.
+    const mine = results.at(-1)!
+    const added = await p1!.request('queue:add', { candidateId: mine.id })
+    expect(added).toMatchObject({ ok: true, data: { queue: [{ id: mine.id, played: false }] } })
+    await p1!.request('queue:add', { candidateId: results[1]!.id })
+    // Only ids from the player's own results; removing works.
+    expect(await h.host.request('queue:add', { candidateId: results[2]!.id })).toMatchObject({ ok: false, error: { code: 'TRACK_NOT_AVAILABLE' } })
+    const removed = await p1!.request('queue:remove', { trackId: results[1]!.id })
+    expect(removed.ok && removed.data.queue.map((q) => q.id)).toEqual([mine.id])
+
+    await startGame(h)
+    let usedQueue = false
+    let lockChecked = false
+    // Round robin over 3 players: p1 is DJ within three rounds.
+    for (let round = 0; round < 3 && !(usedQueue && lockChecked); round++) {
+      if (round > 0) {
+        // Nobody buzzes: run the timers through the reveal and the summary to the next round.
+        for (let i = 0; i < 20 && h.host.state.phase !== 'DJ_SELECTION'; i++) {
+          h.clock.advanceToNextTimer()
+          await sleep(20)
+        }
+      }
+      const dj = await toTrackSelection(h)
+      if (dj.id === p1!.id) {
+        // p1's turn: the queued song is selectable and then leaves the queue.
+        expect(await p1!.request('dj:selectTrack', { queuedTrackId: mine.id })).toEqual({ ok: true })
+        await h.host.waitForPhase('COUNTDOWN')
+        expect(await p1!.request('queue:get')).toEqual({ ok: true, data: { queue: [] } })
+        usedQueue = true
+      } else {
+        await selectFirst(h, dj)
+      }
+      await toListening(h)
+      // While the clip plays, nobody can search (no looking up what you hear).
+      expect(await p1!.request('queue:search', { query: 'Zyxtitle' })).toMatchObject({ ok: false, error: { code: 'INVALID_PHASE' } })
+      lockChecked = true
+    }
+    expect(usedQueue && lockChecked).toBe(true)
+  })
+
   it('scores an incorrect answer with zero points and verdicts', async () => {
     const h = await game({ playerCount: 2, settings: { stealingEnabled: false } })
     await startGame(h)

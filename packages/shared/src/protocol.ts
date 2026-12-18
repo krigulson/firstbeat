@@ -318,6 +318,14 @@ export type GameEvent =
   | { type: 'game_aborted' }
   | { type: 'notice'; key: string; params?: Record<string, string | number> }
 
+/** A song a player prepared for their next DJ turn; `played` once it was played in this game. */
+export interface QueuedTrack extends TrackCandidate {
+  played: boolean
+}
+
+/** At most this many songs in a player's queue. */
+export const MAX_QUEUED_TRACKS = 5
+
 /** An emoji reaction broadcast to the room. */
 export interface RoomReaction {
   id: string
@@ -365,9 +373,14 @@ export interface ClientToServerEvents {
   'dj:refreshSuggestions': (ack: (res: Ack) => void) => void
   'dj:search': (payload: { query: string }, ack: (res: Ack<{ results: TrackCandidate[] }>) => void) => void
   'dj:selectTrack': (
-    payload: { candidateId: string } | { custom: CustomTrackInput },
+    payload: { candidateId: string } | { custom: CustomTrackInput } | { queuedTrackId: string },
     ack: (res: Ack) => void,
   ) => void
+  /** "Minu järjekord" (D-024): search songs for your next DJ turn — locked while a clip plays. */
+  'queue:search': (payload: { query: string }, ack: (res: Ack<{ results: TrackCandidate[] }>) => void) => void
+  'queue:add': (payload: { candidateId: string }, ack: (res: Ack<{ queue: QueuedTrack[] }>) => void) => void
+  'queue:remove': (payload: { trackId: string }, ack: (res: Ack<{ queue: QueuedTrack[] }>) => void) => void
+  'queue:get': (ack: (res: Ack<{ queue: QueuedTrack[] }>) => void) => void
   'dj:review': (payload: { reviewId: string; accept: boolean }, ack: (res: Ack) => void) => void
   /** A player's emoji reaction, shown flying over every screen of the room (rate-limited). */
   'reaction:send': (payload: { emoji: ReactionEmoji }, ack: (res: Ack) => void) => void

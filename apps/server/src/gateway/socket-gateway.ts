@@ -18,6 +18,9 @@ import {
   answerVoteSchema,
   answerDisputeSchema,
   reactionSchema,
+  queueSearchSchema,
+  queueAddSchema,
+  queueRemoveSchema,
   setPlaybackControllerSchema,
   transferHostSchema,
 } from '@firstbeat/shared'
@@ -237,6 +240,27 @@ export function attachSocketGateway(io: GameServer, options: GatewayOptions): vo
       roles: 'player',
       limiter: 'search',
       handle: async ({ room: r, participantId }, p) => ({ results: await r.djSearch(participantId, p.query) }),
+    })
+    on('queue:search', {
+      schema: queueSearchSchema,
+      roles: 'player',
+      limiter: 'search',
+      handle: async ({ room: r, participantId }, p) => ({ results: await r.queueSearch(participantId, p.query) }),
+    })
+    on('queue:add', {
+      schema: queueAddSchema,
+      roles: 'player',
+      handle: ({ room: r, participantId }, p) => ({ queue: r.queueAdd(participantId, p.candidateId) }),
+    })
+    on('queue:remove', {
+      schema: queueRemoveSchema,
+      roles: 'player',
+      handle: ({ room: r, participantId }, p) => ({ queue: r.queueRemove(participantId, p.trackId) }),
+    })
+    on('queue:get', {
+      schema: null,
+      roles: 'player',
+      handle: ({ room: r, participantId }) => ({ queue: r.queueGet(participantId) }),
     })
     on('dj:selectTrack', {
       schema: djSelectTrackSchema,

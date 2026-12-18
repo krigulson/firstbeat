@@ -17,8 +17,9 @@ import type {
   SyncPayload,
   Track,
   TrackCandidate,
+  QueuedTrack,
 } from '@firstbeat/shared'
-import { MAX_PLAYERS_PER_ROOM, enabledCriteria, getCategory, toTrackCandidate } from '@firstbeat/shared'
+import { MAX_PLAYERS_PER_ROOM, MAX_QUEUED_TRACKS, enabledCriteria, getCategory, toTrackCandidate } from '@firstbeat/shared'
 import type { CatalogService } from '../catalog/catalog-service'
 import type { Clock, TimerHandle } from '../clock'
 import { AppError } from '../errors'
@@ -79,6 +80,8 @@ function shuffleTracks(tracks: Track[]): Track[] {
 
 /** Phases in which the DJ can browse the catalog. */
 const DJ_BROWSING_PHASES = new Set(['DJ_SELECTION', 'TRACK_SELECTION'])
+/** While a clip plays or someone answers, queue searches are locked: no looking up what you hear. */
+const QUEUE_LOCKED_PHASES = new Set(['COUNTDOWN', 'LISTENING', 'BUZZ_LOCKED', 'ANSWERING', 'ANSWER_VALIDATION', 'STEAL'])
 
 /**
  * Runtime for ONE room: owns the RoomEngine, its single deadline timer, its live connections,
@@ -92,6 +95,9 @@ export class RoomRuntime {
   readonly code: string
   private readonly connections = new Map<string, ParticipantConnection>()
   private reactionSeq = 0
+  /** Each player's songs for their next DJ turn, and their latest queue search results (server only). */
+  private readonly queues = new Map<string, Track[]>()
+  private readonly queueResults = new Map<string, Map<string, Track>>()
   private factKey: string | null = null
   private optionsKey: string | null = null
   private readonly coordinator: PlaybackCoordinator
@@ -416,13 +422,70 @@ export class RoomRuntime {
     })
   }
 
-  async djSelectTrack(djId: string, selection: { candidateId: string } | { custom: CustomTrackInput }): Promise<void> {
+  // ───────────────────────── DJ queue ("Minu järjekord", D-024) ─────────────────────────
+
+  private requireQueueUse(playerId: string): PublicRoomState {
+    if (!this.engine.hasPlayer(playerId)) throw new AppError('PLAYER_NOT_FOUND')
+    const state = this.publicState()
+    if (state.settings.djMode === 'auto') throw new AppError('NOT_ELIGIBLE', 'no DJ turns with Auto DJ')
+    return state
+  }
+
+  private queueView(playerId: string): QueuedTrack[] {
+    const played = new Set(this.engine.playedTrackIds())
+    return (this.queues.get(playerId) ?? []).map((t) => ({ ...toTrackCandidate(t), played: played.has(t.id) }))
+  }
+
+  async queueSearch(playerId: string, query: string): Promise<TrackCandidate[]> {
+    const state = this.requireQueueUse(playerId)
+    const phase = state.phase === 'PAUSED' || state.phase === 'RECOVERING' ? state.suspendedPhase : state.phase
+    if (phase && QUEUE_LOCKED_PHASES.has(phase)) throw new AppError('INVALID_PHASE', 'search is locked while a song plays')
+    const tracks = await this.deps.catalog.searchForQueue({
+      roomId: this.roomId,
+      source: state.settings.catalogSource,
+      query,
+      categoryIds: state.settings.categoryIds,
+      excludeTrackIds: this.engine.playedTrackIds(),
+    })
+    this.queueResults.set(playerId, new Map(tracks.map((t) => [t.id, t])))
+    return tracks.map(toTrackCandidate)
+  }
+
+  queueAdd(playerId: string, candidateId: string): QueuedTrack[] {
+    this.requireQueueUse(playerId)
+    const track = this.queueResults.get(playerId)?.get(candidateId)
+    if (!track) throw new AppError('TRACK_NOT_AVAILABLE')
+    const queue = this.queues.get(playerId) ?? []
+    if (!queue.some((t) => t.id === track.id)) {
+      if (queue.length >= MAX_QUEUED_TRACKS) throw new AppError('NOT_ELIGIBLE', 'queue is full')
+      this.queues.set(playerId, [...queue, track])
+    }
+    return this.queueView(playerId)
+  }
+
+  queueRemove(playerId: string, trackId: string): QueuedTrack[] {
+    this.requireQueueUse(playerId)
+    this.queues.set(playerId, (this.queues.get(playerId) ?? []).filter((t) => t.id !== trackId))
+    return this.queueView(playerId)
+  }
+
+  queueGet(playerId: string): QueuedTrack[] {
+    if (!this.engine.hasPlayer(playerId)) throw new AppError('PLAYER_NOT_FOUND')
+    return this.queueView(playerId)
+  }
+
+  async djSelectTrack(
+    djId: string,
+    selection: { candidateId: string } | { custom: CustomTrackInput } | { queuedTrackId: string },
+  ): Promise<void> {
     const state = this.publicState()
     if (this.engine.currentDjId() !== djId) throw new AppError('NOT_DJ')
     const round = state.round
     if (!round) throw new AppError('INVALID_PHASE')
     let track: Track | null
-    if ('candidateId' in selection) {
+    if ('queuedTrackId' in selection) {
+      track = this.queues.get(djId)?.find((t) => t.id === selection.queuedTrackId) ?? null
+    } else if ('candidateId' in selection) {
       track = this.deps.catalog.resolveCandidate({
         roomId: this.roomId,
         roundNumber: round.number,
@@ -443,6 +506,9 @@ export class RoomRuntime {
     if (this.closed) throw new AppError('ROOM_CLOSED')
     // The engine re-validates DJ, phase and round after the wait.
     this.dispatchOrThrow({ type: 'SELECT_TRACK', by: djId, roundNumber: round.number, track })
+    // A queued song is used up.
+    const queue = this.queues.get(djId)
+    if (queue) this.queues.set(djId, queue.filter((t) => t.id !== track.id))
   }
 
   /**
@@ -899,6 +965,8 @@ export class RoomRuntime {
   }
 
   private removeParticipant(participantId: string, reason: 'kicked' | 'left', kind: 'player' | 'spectator'): void {
+    this.queues.delete(participantId)
+    this.queueResults.delete(participantId)
     if (reason === 'kicked') this.banParticipant(participantId)
     this.deps.sessions.revokeParticipant(this.roomId, participantId)
     this.coordinator.forgetParticipant(participantId)

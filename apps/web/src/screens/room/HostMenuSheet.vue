@@ -9,6 +9,7 @@ import SettingsRow from '@/design-system/components/SettingsRow.vue'
 import AppToggle from '@/design-system/components/AppToggle.vue'
 import { useSfxStore } from '@/stores/sfx'
 import { useBgmStore } from '@/stores/bgm'
+import { usePreferencesStore } from '@/stores/preferences'
 import { useConfirm } from '@/composables/useConfirm'
 import { useRoomStore } from '@/stores/room'
 
@@ -18,6 +19,7 @@ const emit = defineEmits<{ leave: []; changeController: [] }>()
 const room = useRoomStore()
 const sfx = useSfxStore()
 const bgm = useBgmStore()
+const prefs = usePreferencesStore()
 const { t } = useI18n()
 const { confirm } = useConfirm()
 
@@ -32,7 +34,12 @@ const minRounds = computed(() => Math.max(1, room.publicState?.round?.number ?? 
 
 // Timing the host can change mid-game (applies from the next clip / answer / selection on).
 type LiveKey = keyof Required<LiveSettingsPatch>
-const live = reactive<Record<LiveKey, number>>({ clipDurationSec: 10, answerTimeSec: 15, trackSelectionTimeSec: 30, rounds: 20 })
+const live = reactive<Record<LiveKey, number>>({
+  clipDurationSec: 10,
+  answerTimeSec: 15,
+  trackSelectionTimeSec: 30,
+  rounds: 20,
+})
 watch(
   () => room.publicState?.settings,
   (s) => {
@@ -57,7 +64,11 @@ async function pauseOrResume(): Promise<void> {
 
 async function skip(): Promise<void> {
   open.value = false
-  const ok = await confirm({ title: t('host.skipConfirm'), confirmLabel: t('host.skipRound'), cancelLabel: t('common.cancel') })
+  const ok = await confirm({
+    title: t('host.skipConfirm'),
+    confirmLabel: t('host.skipRound'),
+    cancelLabel: t('common.cancel'),
+  })
   if (ok) await room.actions.skipRound()
 }
 
@@ -77,10 +88,17 @@ async function end(): Promise<void> {
   <BottomSheet v-model:open="open" :title="room.isHost ? t('host.controls') : t('common.menu')">
     <div class="fb-hostmenu">
       <template v-if="room.isHost && inGame">
-        <AppButton variant="secondary" block :icon="suspended ? 'play' : 'pause'" @click="pauseOrResume">
+        <AppButton
+          variant="secondary"
+          block
+          :icon="suspended ? 'play' : 'pause'"
+          @click="pauseOrResume"
+        >
           {{ suspended ? t('host.resume') : t('host.pause') }}
         </AppButton>
-        <AppButton variant="secondary" block icon="skip" @click="skip">{{ t('host.skipRound') }}</AppButton>
+        <AppButton variant="secondary" block icon="skip" @click="skip">{{
+          t('host.skipRound')
+        }}</AppButton>
         <AppButton
           v-if="demoMode"
           variant="secondary"
@@ -95,7 +113,9 @@ async function end(): Promise<void> {
         >
           {{ t('host.changeController') }}
         </AppButton>
-        <AppButton variant="secondary" block icon="trophy" @click="end">{{ t('host.endGame') }}</AppButton>
+        <AppButton variant="secondary" block icon="trophy" @click="end">{{
+          t('host.endGame')
+        }}</AppButton>
         <section class="fb-hostmenu__timing" :aria-label="t('host.timing')">
           <h3 class="fb-hostmenu__title">{{ t('host.timing') }}</h3>
           <p class="fb-hostmenu__hint">{{ t('host.timingHint') }}</p>
@@ -142,6 +162,22 @@ async function end(): Promise<void> {
           </SettingsRow>
         </section>
       </template>
+      <AppButton
+        v-if="!room.isSpectator && room.publicState?.settings.djMode !== 'auto'"
+        variant="secondary"
+        block
+        icon="list"
+        @click="
+          () => {
+            open = false
+            prefs.queueOpen = true
+          }
+        "
+      >
+        {{
+          room.myQueue.length ? t('queue.openCount', { n: room.myQueue.length }) : t('queue.open')
+        }}
+      </AppButton>
       <SettingsRow icon="music" :label="t('bgm.phoneToggle')" :hint="t('bgm.phoneHint')">
         <AppToggle
           :model-value="bgm.level > 0"
@@ -151,7 +187,12 @@ async function end(): Promise<void> {
         />
       </SettingsRow>
       <SettingsRow icon="volume" :label="t('sfx.phoneToggle')" :hint="t('sfx.phoneHint')">
-        <AppToggle :model-value="sfx.enabled" :label="t('sfx.phoneToggle')" hide-label @update:model-value="(v: boolean) => sfx.setEnabled(v)" />
+        <AppToggle
+          :model-value="sfx.enabled"
+          :label="t('sfx.phoneToggle')"
+          hide-label
+          @update:model-value="(v: boolean) => sfx.setEnabled(v)"
+        />
       </SettingsRow>
       <AppButton
         variant="ghost"

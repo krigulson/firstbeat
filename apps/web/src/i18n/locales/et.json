@@ -795,5 +795,18 @@
     "aloud": "🗣️ Ütle valjusti",
     "typeHint": "Vastaja trükib vastuse või valib variantidest.",
     "aloudHint": "Vastaja ütleb vastuse toas valjusti, vooru lõpus hääletavad teised. Üks vastaja vooru kohta."
+  },
+  "queue": {
+    "title": "Minu järjekord",
+    "hint": "Pane valmis kuni {n} lugu oma järgmise DJ-korra jaoks. Neid näed ainult sina.",
+    "empty": "Järjekord on tühi — otsi allpool.",
+    "played": "mängitud",
+    "remove": "Eemalda {title}",
+    "add": "Lisa järjekorda: {title}",
+    "searchLabel": "Otsi lugu järjekorda",
+    "locked": "Otsing on lukus, kuni lugu mängib ja vastatakse.",
+    "open": "🎵 Minu järjekord",
+    "openCount": "🎵 Minu järjekord ({n})",
+    "yourQueue": "Sinu järjekord"
   }
 }

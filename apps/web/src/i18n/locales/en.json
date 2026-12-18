@@ -795,5 +795,18 @@
     "aloud": "🗣️ Say it out loud",
     "typeHint": "The answering player types or picks from options.",
     "aloudHint": "The answering player says the answer out loud; the others vote at the end of the round. One answer per round."
+  },
+  "queue": {
+    "title": "My queue",
+    "hint": "Prepare up to {n} songs for your next DJ turn. Only you see them.",
+    "empty": "Your queue is empty — search below.",
+    "played": "played",
+    "remove": "Remove {title}",
+    "add": "Add to queue: {title}",
+    "searchLabel": "Search a song for your queue",
+    "locked": "Search is locked while a song plays and someone answers.",
+    "open": "🎵 My queue",
+    "openCount": "🎵 My queue ({n})",
+    "yourQueue": "Your queue"
   }
 }

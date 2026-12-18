@@ -24,5 +24,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
       // private mode: not remembered
     }
   })
-  return { answerMode }
+  /** The "Minu järjekord" sheet (opened from the menu or the waiting screen). */
+  const queueOpen = ref(false)
+  return { answerMode, queueOpen }
 })

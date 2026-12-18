@@ -62,6 +62,19 @@ export class CatalogService {
     return dedupe(tracks.filter((t) => !exclude.has(t.id) && t.artists.some((a) => artistKey(a) === wanted)))
   }
 
+  /** Plain search for a player's own DJ queue (D-024): results are not selectable by the DJ. */
+  async searchForQueue(params: { roomId: string; source: CatalogSource; query: string; categoryIds: CategoryId[]; excludeTrackIds: string[] }): Promise<Track[]> {
+    const catalog = this.providers.catalogFor(params.roomId, params.source)
+    const exclude = new Set(params.excludeTrackIds)
+    const tracks = await catalog.search({
+      query: params.query,
+      categoryIds: params.categoryIds,
+      excludeTrackIds: [...exclude],
+      limit: SEARCH_RESULT_LIMIT,
+    })
+    return dedupe(tracks.filter((t) => !exclude.has(t.id))).slice(0, SEARCH_RESULT_LIMIT)
+  }
+
   async search(params: {
     roomId: string
     roundNumber: number

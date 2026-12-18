@@ -17,6 +17,7 @@ import {
   type AnswerInput,
   type CriterionId,
   type ReactionEmoji,
+  type QueuedTrack,
   type RoomReaction,
   type ClientToServerEvents,
   type ClockSample,
@@ -141,6 +142,13 @@ export const useRoomStore = defineStore('room', () => {
   let eventSeq = 1
   const eventListeners = new Set<(e: GameEvent) => void>()
   const playbackListeners = new Set<(c: PlaybackCommand) => void>()
+
+  // ── my DJ queue (server-side; this is the last copy we were sent) ──
+  const myQueue = shallowRef<QueuedTrack[]>([])
+  async function refreshQueue(): Promise<void> {
+    const res = await run('queue:get', [], { silent: true })
+    if (res.ok) myQueue.value = res.data.queue
+  }
 
   // ── emoji reactions (ephemeral, D-024) ──
   const reactions = shallowRef<ShownReaction[]>([])
@@ -521,6 +529,24 @@ export const useRoomStore = defineStore('room', () => {
       run('dj:search', [{ query }], { silent: ['RATE_LIMITED'] }),
     selectCandidate: (candidateId: string) => run('dj:selectTrack', [{ candidateId }]),
     selectCustom: (custom: CustomTrackInput) => run('dj:selectTrack', [{ custom }]),
+    selectQueued: async (queuedTrackId: string) => {
+      const res = await run('dj:selectTrack', [{ queuedTrackId }])
+      void refreshQueue()
+      return res
+    },
+    // ── "Minu järjekord" (D-024) ──
+    queueSearch: (query: string) => run('queue:search', [{ query }], { silent: ['INVALID_PHASE'] }),
+    queueAdd: async (candidateId: string) => {
+      const res = await run('queue:add', [{ candidateId }])
+      if (res.ok) myQueue.value = res.data.queue
+      return res
+    },
+    queueRemove: async (trackId: string) => {
+      const res = await run('queue:remove', [{ trackId }])
+      if (res.ok) myQueue.value = res.data.queue
+      return res
+    },
+    queueRefresh: () => refreshQueue(),
     review: (reviewId: string, accept: boolean) => run('dj:review', [{ reviewId, accept }], { silent: ['STALE', 'DUPLICATE'] }),
     async buzz(): Promise<ActionResult<{ accepted: boolean; winnerId: string | null }>> {
       const windowId = publicState.value?.round?.buzzer.windowId
@@ -556,6 +582,7 @@ export const useRoomStore = defineStore('room', () => {
     clockSamples,
     events,
     reactions,
+    myQueue,
     // derived
     phase,
     round,

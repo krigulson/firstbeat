@@ -285,3 +285,9 @@ Feedback from the first evening with friends, agreed with the owner item by item
   at once — the others heard the answer, so there is no steal (one answer per round). Owner's rule:
   a criterion counts only when more players vote yes than no (silence = wrong); no penalty until then.
   The vote re-scores like the others (points, speed bonus); the DJ votes too.
+- **"Minu järjekord" (DJ queue).** Each player can search and keep up to five songs for their next DJ
+  turn (menu, or the button on the "DJ is choosing" screen). Server-side only (RoomRuntime per player,
+  never in public state); a player can add only songs from their own latest queue search. Search is
+  locked while a clip plays or someone answers (COUNTDOWN … STEAL), so nobody looks up what they hear.
+  On their DJ turn the queue is shown above the suggestions; a picked queued song leaves the queue; a
+  song someone else played meanwhile is marked "mängitud" and can't be picked. Not with Auto DJ.
